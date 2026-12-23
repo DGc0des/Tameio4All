@@ -19,7 +19,8 @@ const closing = (over: Record<string, unknown> = {}) => ({
 
 function rpcClient(reply: unknown) {
   const rpc = vi.fn(() => Promise.resolve({ data: reply, error: null }));
-  return { client: { rpc } as unknown as SupabaseClient, rpc };
+  const auth = { getSession: () => Promise.resolve({ data: { session: { user: { is_anonymous: true } } }, error: null }) };
+  return { client: { rpc, auth } as unknown as SupabaseClient, rpc };
 }
 
 describe('getOpenClosing / todayClosing', () => {

@@ -2,7 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { describe, expect, it, vi } from 'vitest';
 import { createDeviceApi } from '../../src/data/remote/device';
 
-type Reply = { data: unknown; error: unknown };
+type Reply = { data: unknown; error: unknown; status?: number };
 
 function stub(
   opts: { user?: { is_anonymous: boolean } | null; rpc?: Record<string, Reply>; getSession?: () => Promise<unknown> } = {},
@@ -42,6 +42,30 @@ describe('createDeviceApi', () => {
   it('session: a throwing getSession is not "no session"', async () => {
     const r = await createDeviceApi(stub({ getSession: () => Promise.reject(new TypeError('Failed to fetch')) }).client).session();
     expect(r).toEqual({ ok: false, error: { code: 'network' } });
+  });
+
+  // auth-js caches a failed refresh for 60 s; in that window supabase-js would send the publishable key as the
+  // bearer token, and the server's 42501 would read as «not in a store» although the phone still is.
+  it('a call never goes out without the phone\'s own token: a failed refresh is network, nothing is sent', async () => {
+    const s = stub({ getSession: refreshFailed });
+    const api = createDeviceApi(s.client);
+    const network = { ok: false, error: { code: 'network' } };
+    expect(await api.context()).toEqual(network);
+    expect(await api.listStaff()).toEqual(network);
+    expect(await api.signIn('s1', '123456')).toEqual(network);
+    expect(await api.getOpenClosing('t')).toEqual(network);
+    expect(await api.setField('t', '2026-11-07', 1, 'c:wolt', { text: '1' }, null)).toEqual(network);
+    expect(await api.suggestionData('t')).toEqual(network);
+    expect(s.rpc).not.toHaveBeenCalled();
+  });
+
+  it('a gateway status on an rpc is network, so the edit or the submit is kept and retried', async () => {
+    const gone = { data: null, error: { message: 'upstream request timeout' }, status: 504 };
+    const s = stub({ rpc: { set_closing_field: gone, submit_closing: gone } });
+    const api = createDeviceApi(s.client);
+    expect(await api.setField('t', '2026-11-07', 1, 'c:wolt', { text: '1' }, null)).toEqual({ ok: false, error: { code: 'network' } });
+    const inputs = { schema: 2 as const, counts: {}, channelCents: {}, expenses: [] };
+    expect(await api.submit('t', 'c', '2026-11-07', 1, inputs, 1, 'k')).toEqual({ ok: false, error: { code: 'network' } });
   });
 
   it('join does not sign in anonymously when the session lookup fails', async () => {

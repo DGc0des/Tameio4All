@@ -107,6 +107,31 @@ describe('ExpensesCard', () => {
     expect((screen.getByLabelText('Περιγραφή εξόδου 1') as HTMLInputElement).value).toBe('Nice');
   });
 
+  it('pressing a chip keeps the focus in the amount, so leaving it cannot fill another name first; the tap still counts', () => {
+    render(<Harness history={{ 'ΔΕΗ': [4500], 'Γάλα': [4400] }} />);
+    add();
+    const amount = screen.getByLabelText('Ποσό εξόδου 1');
+    amount.focus();
+    type('Ποσό εξόδου 1', '45');
+    const chip = screen.getByRole('button', { name: 'Γάλα' });
+    expect(fireEvent.mouseDown(chip)).toBe(false); // prevented: the browser moves no focus, so no blur
+    expect(document.activeElement).toBe(amount);
+    fireEvent.click(chip);
+    expect((screen.getByLabelText('Περιγραφή εξόδου 1') as HTMLInputElement).value).toBe('Γάλα');
+    fireEvent.blur(amount);
+    expect((screen.getByLabelText('Περιγραφή εξόδου 1') as HTMLInputElement).value).toBe('Γάλα');
+  });
+
+  it('chips stay reachable and usable from the keyboard', () => {
+    render(<Harness />);
+    add();
+    type('Ποσό εξόδου 1', '24');
+    const chip = screen.getByRole('button', { name: 'Ντόντης' }) as HTMLButtonElement;
+    chip.focus();
+    expect(document.activeElement).toBe(chip);
+    expect(chip.tabIndex).toBe(0);
+  });
+
   it('never overwrites a description the person typed', () => {
     render(<Harness />);
     add();
@@ -128,9 +153,20 @@ describe('ExpensesCard', () => {
     add();
     add();
     expect(screen.queryByRole('button', { name: '+ Έξοδο' })).toBeNull();
+    expect(screen.getByText('Έως 2 έξοδα ανά κλείσιμο.')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Αφαίρεση εξόδου 1' }));
     expect(screen.queryByLabelText('Ποσό εξόδου 2')).toBeNull();
     expect(screen.getByRole('button', { name: '+ Έξοδο' })).toBeTruthy();
+    expect(screen.queryByText(/ανά κλείσιμο/)).toBeNull();
+  });
+
+  it('a maximum of 1 reads right, and a shop without expenses gets no hint', () => {
+    const { unmount } = render(<Harness max={1} />);
+    add();
+    expect(screen.getByText('Έως 1 έξοδο ανά κλείσιμο.')).toBeTruthy();
+    unmount();
+    render(<Harness max={0} />);
+    expect(screen.queryByText(/ανά κλείσιμο/)).toBeNull();
   });
 
   it('shows why an amount is invalid', () => {

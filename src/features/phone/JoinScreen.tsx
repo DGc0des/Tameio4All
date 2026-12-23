@@ -79,7 +79,10 @@ export function JoinScreen({ api, store, label, notice, initialKey, onJoined, on
               autoComplete="off"
               spellCheck={false}
               value={text}
-              onChange={(e) => setText(e.target.value)}
+              onChange={(e) => {
+                setText(e.target.value);
+                setOwnerConfirm(null); // the question was about the code as it was
+              }}
             />
             {ownerConfirm !== null ? (
               <div className="notice" role="alert">

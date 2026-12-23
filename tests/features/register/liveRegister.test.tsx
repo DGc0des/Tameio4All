@@ -4,7 +4,7 @@ import { StrictMode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { loadEntryMode, loadPending, savePending, saveSnapshot } from '../../../src/data/local/openClosing';
 import { memoryStore, type KeyValueStore } from '../../../src/data/local/storage';
-import type { DResult, DeviceApi, DeviceContext, StaffSession } from '../../../src/data/remote/deviceApi';
+import type { DResult, DeviceApi, DeviceContext, DeviceError, StaffSession } from '../../../src/data/remote/deviceApi';
 import type { FieldAck, Snapshot } from '../../../src/features/register/live/fields';
 import { PhoneApp } from '../../../src/features/phone/PhoneApp';
 import { CHANGED_SINCE_SUBMIT } from '../../../src/features/register/messages';
@@ -28,7 +28,9 @@ interface Phone {
   onServerError: ReturnType<typeof vi.fn>;
 }
 
-function phone(server: FakeServer, session: StaffSession, store: KeyValueStore = memoryStore(), overrides: Partial<DeviceApi> = {}): Phone {
+function phone(
+  server: FakeServer, session: StaffSession, store: KeyValueStore = memoryStore(), overrides: Partial<DeviceApi> = {}, onSignOut: () => void = vi.fn(),
+): Phone {
   const api = fakeDeviceApi(overrides, server);
   const onServerError = vi.fn();
   const { container } = render(
@@ -45,7 +47,7 @@ function phone(server: FakeServer, session: StaffSession, store: KeyValueStore =
       offline={false}
       onTheme={vi.fn()}
       onOwner={vi.fn()}
-      onSignOut={vi.fn()}
+      onSignOut={onSignOut}
       onServerError={onServerError}
     />,
   );
@@ -76,6 +78,8 @@ const typeAndLeave = (p: Phone, label: string, value: string) => {
   fireEvent.change(field(p, label), { target: { value } });
   fireEvent.blur(field(p, label));
 };
+const toast = (p: Phone) => p.container.querySelector('.toast')?.textContent ?? null;
+const MOVED_ON = 'Η υποβολή δεν ολοκληρώθηκε. Ξεκίνησε νέο κλείσιμο. Το ταμείο ανανεώθηκε.';
 const barSubmit = (p: Phone) => p.q.getByRole('button', { name: 'Υποβολή' }) as HTMLButtonElement;
 const dialog = () => screen.getByRole('dialog');
 const tapSheetSubmit = () =>
@@ -181,7 +185,7 @@ describe('phones on the shared live closing', () => {
     expect(a.onServerError).not.toHaveBeenCalled();
   });
 
-  it('the next closing started before A tapped Υποβολή: wrong_closing → resync to it, the sheet asks to review (stage 5)', async () => {
+  it('the next closing started before A tapped Υποβολή: wrong_closing → the sheet closes, a toast says so, resync to it (stage 5)', async () => {
     const { server, a } = await twoPhones();
     typeAndLeave(a, '100€', '500');
     await settle();
@@ -189,8 +193,11 @@ describe('phones on the shared live closing', () => {
     // Closing 2 starts on the server (its broadcast has not reached A yet).
     Object.assign(server, { closingNo: 2, closingsPlanned: 2, revision: 0, fields: {}, lastSubmit: null });
     await tapSheetSubmit();
-    expect(within(dialog()).getByRole('alert').textContent).toBe('Ξεκίνησε νέο κλείσιμο. Το ταμείο ανανεώθηκε.');
+    // Never followed onto closing 2: a second tap would submit it, empty.
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(toast(a)).toBe(MOVED_ON);
     await settle();
+    expect(vi.mocked(a.api.submit).mock.calls).toHaveLength(1);
     expect(vi.mocked(a.api.submit).mock.calls[0]![3]).toBe(1);
     expect(a.onServerError).not.toHaveBeenCalled();
     expect(vi.mocked(a.api.getOpenClosing).mock.calls.length).toBeGreaterThan(1);
@@ -218,8 +225,48 @@ describe('phones on the shared live closing', () => {
     expect(call[2]).toBe('2026-11-07');
     expect(call[1]).toBe(FAKE_CONFIG_ID);
     expect(server.lastSubmit).toBe(submitted); // nothing stored for closing 2
-    expect(within(dialog()).getByRole('alert').textContent).toBe('Ξεκίνησε νέο κλείσιμο. Το ταμείο ανανεώθηκε.');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(toast(a)).toBe(MOVED_ON);
     expect(a.onServerError).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['network', { code: 'network' }, 'Η υποβολή δεν ολοκληρώθηκε. Δεν υπάρχει σύνδεση.'],
+    ['draft_changed', { code: 'draft_changed', revision: 9 }, 'Η υποβολή δεν ολοκληρώθηκε. Το κλείσιμο άλλαξε από άλλον. Έλεγξε και υπέβαλε ξανά.'],
+    ['wrong_closing', { code: 'wrong_closing' }, MOVED_ON],
+    ['bad_inputs', { code: 'bad_inputs' }, 'Η υποβολή δεν ολοκληρώθηκε. Τα στοιχεία του κλεισίματος δεν είναι έγκυρα.'],
+    ['unknown', { code: 'unknown', detail: 'x' }, 'Η υποβολή δεν ολοκληρώθηκε. Κάτι πήγε στραβά.'],
+  ] as [string, DeviceError, string][])('a submit that fails (%s) after its sheet was closed says so in a toast', async (_name, error, text) => {
+    let answer!: (r: DResult<{ closingId: string; repeat: boolean }>) => void;
+    const submit = vi.fn<DeviceApi['submit']>(() => new Promise((r) => { answer = r; }));
+    const p = phone(fakeServer(), MARIA, memoryStore(), { submit });
+    await settle();
+    typeAndLeave(p, '100€', '500');
+    await settle();
+    fireEvent.click(barSubmit(p));
+    await tapSheetSubmit();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    // Even with the sheet open again: the new one knows nothing of the old request.
+    fireEvent.click(barSubmit(p));
+    expect(toast(p)).toBeNull();
+    await act(async () => { answer({ ok: false, error }); });
+    expect(toast(p)).toBe(text);
+  });
+
+  it('a submit that fails under its open sheet says so there, not in a toast', async () => {
+    const p = phone(fakeServer(), MARIA, memoryStore(), { submit: vi.fn<DeviceApi['submit']>(() => fail({ code: 'network' })) });
+    await settle();
+    typeAndLeave(p, '100€', '500');
+    await settle();
+    fireEvent.click(barSubmit(p));
+    await tapSheetSubmit();
+    expect(within(dialog()).getByRole('alert').textContent).toBe('Δεν υπάρχει σύνδεση.');
+    expect(toast(p)).toBeNull();
+    // A lost answer: the retry carries the same idempotency key.
+    await tapSheetSubmit();
+    const keys = vi.mocked(p.api.submit).mock.calls.map((c) => c[6]);
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toBe(keys[1]);
   });
 
   it('a closing_started broadcast reloads the phone onto the new closing (stage 5)', async () => {
@@ -429,6 +476,110 @@ describe('after a failure the gate does not take over', () => {
     expect(server.fields['c:wolt']?.updatedByName).toBe('ΜΑΡΙΑ');
   });
 
+  describe('sign-out with edits that cannot be sent', () => {
+    async function cutOff() {
+      const server = fakeServer();
+      const channels: ReturnType<typeof fakeLive>[] = [];
+      const onSignOut = vi.fn();
+      const store = memoryStore();
+      const live = vi.fn<DeviceApi['live']>((_s, _m, h) => { const c = fakeLive(h); channels.push(c); return c; });
+      const p = phone(server, MARIA, store, { live }, onSignOut);
+      act(() => channels[0]!.emitStatus('live'));
+      await settle();
+      act(() => channels[0]!.emitStatus('offline'));
+      return { server, p, store, onSignOut, ch: channels[0]! };
+    }
+    const openCashier = (p: Phone) => fireEvent.click(p.q.getByRole('button', { name: /ΜΑΡΙΑ/ }));
+    const tap = (name: string) => act(async () => { fireEvent.click(within(dialog()).getByRole('button', { name })); });
+
+    it('stays, counts the unsent boxes and says what happens to them; «Αλλαγή ούτως ή άλλως» switches', async () => {
+      const { p, store, onSignOut } = await cutOff();
+      typeAndLeave(p, '100€', '500');
+      typeAndLeave(p, '100€', '600'); // the same box: still one change
+      typeAndLeave(p, 'WOLT', '7');
+      fireEvent.click(p.q.getByRole('button', { name: '+ Έξοδο' }));
+      typeAndLeave(p, 'Ποσό εξόδου 1', '5'); // line + amount: one change
+      openCashier(p);
+      expect(within(dialog()).queryByRole('alert')).toBeNull();
+      await tap('Αλλαγή ατόμου');
+      expect(onSignOut).not.toHaveBeenCalled();
+      expect(p.api.signOut).not.toHaveBeenCalled();
+      expect(within(dialog()).getByRole('alert').textContent).toBe(
+        '3 αλλαγές δεν έχουν σταλεί. Μένουν σε αυτή τη συσκευή και στέλνονται μόνο αν γίνει ξανά σύνδεση εδώ ως ΜΑΡΙΑ, πριν αλλάξει η ημέρα ή ξεκινήσει νέο κλείσιμο. Αλλιώς χάνονται.',
+      );
+      await tap('Αλλαγή ούτως ή άλλως');
+      expect(onSignOut).toHaveBeenCalledTimes(1);
+      expect(p.api.signOut).toHaveBeenCalledWith('token-1');
+      expect(loadPending(store, FAKE_SHOP_ID, 'staff-maria').length).toBeGreaterThan(0);
+    });
+
+    it('«Αλλαγή ούτως ή άλλως» does not wait for a server that cannot answer', async () => {
+      const { p, onSignOut } = await cutOff();
+      vi.mocked(p.api.signOut).mockImplementation(() => new Promise(() => {}));
+      typeAndLeave(p, 'WOLT', '7');
+      openCashier(p);
+      await tap('Αλλαγή ατόμου');
+      expect(within(dialog()).getByRole('alert').textContent).toMatch(/^1 αλλαγή δεν έχει σταλεί\. Μένει .* στέλνεται .* Αλλιώς χάνεται\.$/);
+      await tap('Αλλαγή ούτως ή άλλως');
+      expect(onSignOut).toHaveBeenCalledTimes(1);
+    });
+
+    it('back online the edits go out, the warning leaves and the normal button signs out', async () => {
+      const { server, p, onSignOut, ch } = await cutOff();
+      typeAndLeave(p, 'WOLT', '7');
+      openCashier(p);
+      await tap('Αλλαγή ατόμου');
+      act(() => ch.emitStatus('live'));
+      await settle();
+      expect(server.fields['c:wolt']?.value).toEqual({ text: '7' });
+      expect(within(dialog()).queryByRole('alert')).toBeNull();
+      expect(within(dialog()).queryByRole('button', { name: 'Αλλαγή ούτως ή άλλως' })).toBeNull();
+      await tap('Αλλαγή ατόμου');
+      expect(onSignOut).toHaveBeenCalledTimes(1);
+    });
+
+    it('offline with nothing unsent: switches at once, without waiting for the server', async () => {
+      const { p, onSignOut } = await cutOff();
+      vi.mocked(p.api.signOut).mockImplementation(() => new Promise(() => {}));
+      openCashier(p);
+      await tap('Αλλαγή ατόμου');
+      expect(onSignOut).toHaveBeenCalledTimes(1);
+    });
+
+    it('a double tap signs out once', async () => {
+      const onSignOut = vi.fn();
+      const p = phone(fakeServer(), MARIA, memoryStore(), {}, onSignOut);
+      await settle();
+      openCashier(p);
+      const b = within(dialog()).getByRole('button', { name: 'Αλλαγή ατόμου' });
+      await act(async () => { b.click(); b.click(); });
+      await settle();
+      expect(p.api.signOut).toHaveBeenCalledTimes(1);
+      expect(onSignOut).toHaveBeenCalledTimes(1);
+    });
+
+    it('closing and reopening the sheet during the wait does not start a second sign-out', async () => {
+      const server = fakeServer();
+      const p = phone(server, MARIA, memoryStore(), { setField: vi.fn<DeviceApi['setField']>(() => new Promise(() => {})) });
+      await settle();
+      typeAndLeave(p, 'WOLT', '7');
+      openCashier(p);
+      await tap('Αλλαγή ατόμου');
+      fireEvent.keyDown(window, { key: 'Escape' });
+      openCashier(p);
+      expect((within(dialog()).getByRole('button', { name: 'Αλλαγή ατόμου' }) as HTMLButtonElement).disabled).toBe(true);
+    });
+  });
+
+  it('the last keystrokes are in the stored queue before any timer or blur: closing the page loses nothing', async () => {
+    const store = memoryStore();
+    const p = phone(fakeServer(), MARIA, store);
+    await settle();
+    fireEvent.change(field(p, 'WOLT'), { target: { value: '12,5' } });
+    expect(p.api.setField).not.toHaveBeenCalled();
+    expect(loadPending(store, FAKE_SHOP_ID, 'staff-maria').map((e) => [e.key, e.value])).toEqual([['c:wolt', { text: '12.5' }]]);
+  });
+
   it('while connecting, Υποβολή says «Σύνδεση…»', async () => {
     const server = fakeServer();
     // A channel that never reaches live.
@@ -633,6 +784,20 @@ describe('closing number and starting the next closing (stage 5)', () => {
     expect(header(p)).toContain('3ο κλείσιμο από 3');
     await submitClosing(p);
     expect(p.q.queryByRole('button', { name: /^Έναρξη/ })).toBeNull();
+  });
+
+  it('another phone starts it first: the open sheet closes instead of offering closing 3', async () => {
+    const server = fakeServer({ closingsPlanned: 3 });
+    const p = phone(server, MARIA);
+    await settle();
+    await submitClosing(p);
+    fireEvent.click(startBtn(p)!);
+    expect(dialog()).toBeTruthy();
+    await act(async () => { await server.startNextClosing('token-2', '2026-11-07', 1); });
+    await settle();
+    expect(header(p)).toContain('2ο κλείσιμο από 3');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(p.api.startNextClosing).not.toHaveBeenCalled();
   });
 
   it("'running' mode shows the running body text", async () => {

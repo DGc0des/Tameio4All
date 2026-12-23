@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, renderHook } from '@testing-library/react';
+import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { juiceBarPreset } from '../../../../src/core/presets';
 import { loadPending, loadSnapshot, savePending, saveSnapshot } from '../../../../src/data/local/openClosing';
@@ -9,7 +9,7 @@ import type { LiveHandlers } from '../../../../src/data/remote/live';
 import type { FieldAck, PendingEdit, ServerField, Snapshot } from '../../../../src/features/register/live/fields';
 import {
   initialEngineState, isDrained, nextToSend, reduceBroadcast, reduceEdit, reduceLoaded, reduceWriteResult, SIGN_OUT_DRAIN_MS, visibleDraft,
-  WRITE_DEBOUNCE_MS, WRONG_CLOSING_NOTICE, WRONG_DAY_NOTICE, type EngineState, type Writer,
+  VIEW_REFRESH_MS, WRITE_DEBOUNCE_MS, WRONG_CLOSING_NOTICE, WRONG_DAY_NOTICE, type EngineState, type Writer,
 } from '../../../../src/features/register/live/syncEngine';
 import { useLiveClosing } from '../../../../src/features/register/live/useLiveClosing';
 import { fakeLive, type FakeLive } from '../../phone/fakeDeviceApi';
@@ -84,7 +84,7 @@ async function mount(server: Snapshot, opts: { store?: KeyValueStore; strict?: b
 const wolt = (r: { draft: { channels: Record<string, string> } | null }) => r.draft?.channels.wolt;
 
 beforeEach(() => { vi.useFakeTimers(); });
-afterEach(() => { vi.useRealTimers(); });
+afterEach(() => { cleanup(); vi.useRealTimers(); }); // a hook left mounted could still render after jsdom is gone
 
 describe('useLiveClosing — debounce and flush', () => {
   it('coalesces typing in one box into one write after 400 ms, persisting every keystroke immediately', async () => {
@@ -268,7 +268,7 @@ describe('network and reconnect', () => {
     await settle();
     await settle();
     expect(t.writer.write).toHaveBeenCalledTimes(2);
-    expect(t.writer.write.mock.calls[1]![0]).toMatchObject({ key: 'c:wolt', value: { text: '1' }, baseVersion: null });
+    expect(t.writer.write.mock.calls[1]![0]).toMatchObject({ key: 'c:wolt', value: { text: '1' }, baseVersion: 0, queuedOffline: true });
     expect(t.r.state.pending).toEqual([]);
     expect(t.r.state.status).toBe('live');
   });
@@ -785,5 +785,167 @@ describe('closing number (stage 5)', () => {
     act(() => t.ch.emitSubmitted(none));
     expect(t.r.state.snapshot?.lastSubmit).toEqual(none);
     expect(t.writer.load.mock.calls.length).toBe(loads + 1);
+  });
+});
+
+describe('an online edit that did not reach the server before the connection dropped', () => {
+  /** ΝΙΚΟΣ writes WOLT on the server while this phone is cut off (no broadcast reaches it). */
+  const nikosWrites = (t: Awaited<ReturnType<typeof mount>>, text: string) => {
+    const version = (t.state.server.fields['c:wolt']?.version ?? 0) + 1;
+    t.state.server = {
+      ...t.state.server, revision: t.state.server.revision + 1,
+      fields: { ...t.state.server.fields, 'c:wolt': field('c:wolt', text, version) },
+    };
+  };
+  const reconnect = async (t: Awaited<ReturnType<typeof mount>>) => {
+    act(() => t.channels.at(-1)!.emitStatus('live')); // restart() opens a new channel
+    await settle();
+    await settle();
+  };
+
+  it('its request failed: a value someone else wrote meanwhile is kept, with the notice', async () => {
+    const t = await mount(snap([field('c:wolt', '10', 1)]));
+    t.writer.write.mockImplementationOnce(() => Promise.resolve(failR({ code: 'network' })));
+    act(() => { t.r.edit('c:wolt', { text: '100' }); t.r.flush(); });
+    expect(t.writer.write.mock.calls[0]![0].baseVersion).toBeNull(); // typed live: last write wins
+    await settle();
+    expect(loadPending(t.store, SHOP, ME.id)[0]).toMatchObject({ baseVersion: 1, queuedOffline: true });
+    act(() => t.ch.emitStatus('offline'));
+    nikosWrites(t, '120');
+    await reconnect(t);
+    expect(t.state.server.fields['c:wolt']?.value).toEqual({ text: '120' });
+    expect(wolt(t.r)).toBe('120');
+    expect(t.r.state.notice).toBe('Το πεδίο WOLT άλλαξε από ΝΙΚΟΣ');
+    expect(t.r.state.pending).toEqual([]);
+  });
+
+  it('still being typed when the channel dropped, then typed further: same rule', async () => {
+    const t = await mount(snap([field('c:wolt', '10', 1)]));
+    act(() => t.r.edit('c:wolt', { text: '1' }));
+    act(() => t.ch.emitStatus('offline'));
+    expect(t.r.state.pending[0]).toMatchObject({ baseVersion: 1, queuedOffline: true });
+    act(() => t.r.edit('c:wolt', { text: '100' }));
+    act(() => { vi.advanceTimersByTime(WRITE_DEBOUNCE_MS); });
+    act(() => t.r.edit('c:wolt', { text: '1000' })); // a second item, typed offline
+    act(() => { vi.advanceTimersByTime(WRITE_DEBOUNCE_MS); });
+    expect(t.r.state.pending.map((p) => p.baseVersion)).toEqual([1, 1]);
+    nikosWrites(t, '120');
+    await reconnect(t);
+    expect(t.state.server.fields['c:wolt']?.value).toEqual({ text: '120' });
+    expect(t.r.state.pending).toEqual([]);
+  });
+
+  it('nobody touched the box: every queued edit lands, in order', async () => {
+    const t = await mount(snap([field('c:wolt', '10', 1)]));
+    t.writer.write.mockImplementationOnce(() => Promise.resolve(failR({ code: 'network' })));
+    act(() => { t.r.edit('c:wolt', { text: '100' }); t.r.flush(); });
+    await settle();
+    act(() => t.ch.emitStatus('offline'));
+    act(() => { t.r.edit('c:wolt', { text: '200' }); t.r.flush(); });
+    await reconnect(t);
+    expect(t.state.server.fields['c:wolt']?.value).toEqual({ text: '200' });
+    expect(t.r.state.pending).toEqual([]);
+    expect(t.r.state.notice).toBeNull();
+  });
+
+  it('the write landed but its answer was lost: the replay counts as an ack and later edits still land', async () => {
+    const t = await mount(snap([field('c:wolt', '10', 1)]));
+    t.writer.write.mockImplementationOnce((e) => {
+      t.state.server = { ...t.state.server, revision: 2, fields: { ...t.state.server.fields, 'c:wolt': { ...field('c:wolt', '', 2, ME.name), value: e.value } } };
+      return Promise.resolve(failR<FieldAck>({ code: 'network' }));
+    });
+    act(() => { t.r.edit('c:wolt', { text: '100' }); t.r.flush(); });
+    await settle();
+    act(() => t.ch.emitStatus('offline'));
+    act(() => { t.r.edit('c:wolt', { text: '200' }); t.r.flush(); });
+    await reconnect(t);
+    expect(t.state.server.fields['c:wolt']?.value).toEqual({ text: '200' });
+    expect(t.r.state.notice).toBeNull();
+    expect(t.r.state.pending).toEqual([]);
+  });
+
+  it('a write in flight when the channel drops and answered afterwards is a plain ack', async () => {
+    const t = await mount(snap([field('c:wolt', '10', 1)]));
+    const ack = deferred<DResult<FieldAck>>();
+    t.writer.write.mockImplementationOnce(() => ack.promise);
+    act(() => { t.r.edit('c:wolt', { text: '100' }); t.r.flush(); });
+    act(() => t.ch.emitStatus('offline'));
+    await act(async () => { ack.resolve(okR({ version: 2, revision: 2 })); });
+    await settle();
+    expect(t.r.state.pending).toEqual([]);
+    expect(wolt(t.r)).toBe('100');
+  });
+
+  it('a halted engine: a value written after the halt is not overwritten by «Δοκίμασε ξανά»', async () => {
+    const t = await mount(snap([field('c:wolt', '10', 1)]));
+    t.writer.write.mockImplementationOnce(() => Promise.resolve(failR({ code: 'unknown', detail: 'boom' })));
+    act(() => { t.r.edit('c:wolt', { text: '100' }); t.r.flush(); });
+    await settle();
+    nikosWrites(t, '120');
+    act(() => t.ch.emitField({ ...field('c:wolt', '120', 2), revision: 2, businessDate: DAY, closingNo: 1 }));
+    act(() => t.r.restart());
+    await settle();
+    await reconnect(t);
+    expect(t.writer.write).toHaveBeenCalledTimes(2); // the queued edit was replayed and refused
+    expect(t.state.server.fields['c:wolt']?.value).toEqual({ text: '120' });
+  });
+});
+
+describe('a view left open', () => {
+  let visibility: DocumentVisibilityState = 'visible';
+  const show = (v: DocumentVisibilityState) => act(() => { visibility = v; document.dispatchEvent(new Event('visibilitychange')); });
+  beforeEach(() => {
+    visibility = 'visible';
+    vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visibility);
+  });
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it('reloads when the page becomes visible and every VIEW_REFRESH_MS while visible, not while hidden', async () => {
+    const t = await mount(snap());
+    const n = () => t.writer.load.mock.calls.length;
+    let before = n();
+    show('hidden');
+    act(() => { vi.advanceTimersByTime(VIEW_REFRESH_MS * 2); });
+    expect(n()).toBe(before);
+    show('visible');
+    await settle();
+    expect(n()).toBe(before + 1);
+    before = n();
+    act(() => { vi.advanceTimersByTime(VIEW_REFRESH_MS); });
+    await settle();
+    expect(n()).toBe(before + 1);
+    expect(t.r.state.status).toBe('live');
+  });
+
+  it('does nothing while offline or halted', async () => {
+    const off = await mount(snap());
+    act(() => off.ch.emitStatus('offline'));
+    const a = off.writer.load.mock.calls.length;
+    show('visible');
+    act(() => { vi.advanceTimersByTime(VIEW_REFRESH_MS); });
+    expect(off.writer.load.mock.calls.length).toBe(a);
+
+    const halted = await mount(snap());
+    halted.writer.write.mockImplementationOnce(() => Promise.resolve(failR({ code: 'session_invalid' })));
+    act(() => { halted.r.edit('c:wolt', { text: '1' }); halted.r.flush(); });
+    await settle();
+    const b = halted.writer.load.mock.calls.length;
+    show('visible');
+    act(() => { vi.advanceTimersByTime(VIEW_REFRESH_MS); });
+    expect(halted.writer.load.mock.calls.length).toBe(b);
+  });
+
+  it('leaves no timer or listener behind on unmount (StrictMode too)', async () => {
+    const added = vi.spyOn(document, 'addEventListener');
+    const removed = vi.spyOn(document, 'removeEventListener');
+    const listeners = (spy: { mock: { calls: unknown[][] } }) => spy.mock.calls.filter((c) => c[0] === 'visibilitychange').map((c) => c[1]);
+    const t = await mount(snap(), { strict: true });
+    t.hook.unmount();
+    expect(vi.getTimerCount()).toBe(0);
+    expect(listeners(added).length).toBeGreaterThan(0);
+    expect(listeners(removed)).toEqual(listeners(added));
+    const before = t.writer.load.mock.calls.length;
+    show('visible');
+    expect(t.writer.load.mock.calls.length).toBe(before);
   });
 });

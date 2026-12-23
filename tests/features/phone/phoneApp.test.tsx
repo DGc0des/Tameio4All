@@ -1,16 +1,17 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { StrictMode, type ReactElement } from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { juiceBarPreset } from '../../../src/core/presets';
 import type { PastExpense } from '../../../src/core/suggestions';
 import { loadCachedContext, loadStaffSession, saveCachedContext, saveJoinKey, saveStaffSession } from '../../../src/data/local/phone';
 import { saveSnapshot } from '../../../src/data/local/openClosing';
 import { memoryStore, shopKey, type KeyValueStore } from '../../../src/data/local/storage';
-import type { DeviceApi, DeviceContext, StaffSession } from '../../../src/data/remote/deviceApi';
+import type { DResult, DeviceApi, DeviceContext, StaffSession } from '../../../src/data/remote/deviceApi';
 import { platformLabel } from '../../../src/features/phone/model/platform';
-import { PhoneApp, type PhoneAppProps } from '../../../src/features/phone/PhoneApp';
+import { OFFLINE_RECHECK_MS, PhoneApp, SLOW_LOAD_MS, type PhoneAppProps } from '../../../src/features/phone/PhoneApp';
 import type { Snapshot } from '../../../src/features/register/live/fields';
+import { VIEW_REFRESH_MS } from '../../../src/features/register/live/syncEngine';
 import { fail, FAKE_CONFIG_ID, FAKE_SHOP_ID, fakeDeviceApi, ok } from './fakeDeviceApi';
 
 afterEach(cleanup);
@@ -497,5 +498,209 @@ describe('PhoneApp', () => {
   it('says the server is not configured when there is no client', async () => {
     start(null);
     expect(await screen.findByText(/δεν έχει ρυθμιστεί/)).toBeTruthy();
+  });
+});
+
+describe('PhoneApp — offline and slow starts', () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { cleanup(); vi.useRealTimers(); });
+  const settle = () => act(async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); });
+  const wait = async (ms: number) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); await settle(); };
+  type Ctx = DResult<DeviceContext | null>;
+  /** context() whose answers the test gives one by one. */
+  function heldContext() {
+    const answers: ((r: Ctx) => void)[] = [];
+    const context = vi.fn<DeviceApi['context']>(() => new Promise<Ctx>((r) => { answers.push(r); }));
+    const answer = async (i: number, r: Ctx) => { await settle(); await act(async () => { answers[i]!(r); }); await settle(); };
+    return { context, answer };
+  }
+  const online: Ctx = { ok: true, data: CTX };
+  const down: Ctx = { ok: false, error: { code: 'network' } };
+  function paired(): KeyValueStore {
+    const store = memoryStore();
+    saveStaffSession(store, SESSION);
+    saveCachedContext(store, CTX);
+    saveSnapshot(store, FAKE_SHOP_ID, SNAPSHOT);
+    return store;
+  }
+  const box = () => screen.queryByLabelText('100€') as HTMLInputElement | null;
+
+  it('an offline register re-checks on its own every OFFLINE_RECHECK_MS and comes back without remounting', async () => {
+    const { context, answer } = heldContext();
+    start(fakeDeviceApi({ context }), paired());
+    await settle();
+    await answer(0, down);
+    const before = box()!;
+    before.focus();
+    type('100€', '1500');
+    await wait(OFFLINE_RECHECK_MS);
+    expect(context).toHaveBeenCalledTimes(2);
+    expect(box()).toBe(before); // still on screen while the check runs
+    // One at a time: another tick, `online` and a visibility change add nothing while it runs.
+    await wait(OFFLINE_RECHECK_MS);
+    fireEvent(window, new Event('online'));
+    fireEvent(document, new Event('visibilitychange'));
+    expect(context).toHaveBeenCalledTimes(2);
+    await answer(1, down);
+    expect(box()).toBe(before);
+    expect(screen.getByText('Εκτός σύνδεσης')).toBeTruthy();
+    await wait(OFFLINE_RECHECK_MS);
+    await answer(2, online);
+    expect(screen.queryByText('Εκτός σύνδεσης')).toBeNull();
+    expect(box()).toBe(before);
+    expect(document.activeElement).toBe(before);
+    expect(before.value).toBe('1500');
+    await wait(OFFLINE_RECHECK_MS * 3);
+    expect(context).toHaveBeenCalledTimes(3); // online again: no more checks
+  });
+
+  it('hidden: no timed checks', async () => {
+    const { context, answer } = heldContext();
+    start(fakeDeviceApi({ context }), paired());
+    await settle();
+    await answer(0, down);
+    const visible = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    await wait(OFFLINE_RECHECK_MS * 3);
+    expect(context).toHaveBeenCalledTimes(1);
+    visible.mockRestore();
+  });
+
+  it('the banner button says it is checking, then settles', async () => {
+    const { context, answer } = heldContext();
+    start(fakeDeviceApi({ context }), paired());
+    await settle();
+    await answer(0, down);
+    fireEvent.click(button('Δοκίμασε ξανά'));
+    expect(button('Έλεγχος…').disabled).toBe(true);
+    expect(box()).toBeTruthy();
+    await answer(1, down);
+    expect(button('Δοκίμασε ξανά').disabled).toBe(false);
+  });
+
+  it('a half-typed PIN survives the way back online; a failed staff list is fetched again', async () => {
+    const store = memoryStore();
+    saveCachedContext(store, CTX);
+    const { context, answer } = heldContext();
+    start(fakeDeviceApi({ context }), store);
+    await settle();
+    await answer(0, down);
+    fireEvent.click(screen.getByRole('radio', { name: 'ΜΑΡΙΑ' }));
+    type('PIN', '1234');
+    fireEvent(window, new Event('online'));
+    await answer(1, online);
+    expect(screen.queryByText('Εκτός σύνδεσης')).toBeNull();
+    expect((screen.getByLabelText('PIN') as HTMLInputElement).value).toBe('1234');
+    expect(screen.getByRole('radio', { name: 'ΜΑΡΙΑ' }).getAttribute('aria-checked')).toBe('true');
+    cleanup();
+
+    const second = heldContext();
+    const listStaff = vi.fn<DeviceApi['listStaff']>().mockReturnValueOnce(fail({ code: 'network' })).mockReturnValue(ok([{ id: 'staff-maria', name: 'ΜΑΡΙΑ' }]));
+    start(fakeDeviceApi({ context: second.context, listStaff }), store);
+    await settle();
+    await second.answer(0, down);
+    expect(screen.queryByRole('radio')).toBeNull();
+    fireEvent(window, new Event('online'));
+    await second.answer(1, online);
+    expect(screen.getByRole('radio', { name: 'ΜΑΡΙΑ' })).toBeTruthy();
+    expect(listStaff).toHaveBeenCalledTimes(2);
+  });
+
+  it('a slow start opens the cached register after SLOW_LOAD_MS; the late answer lands in place', async () => {
+    const { context, answer } = heldContext();
+    start(fakeDeviceApi({ context }), paired());
+    await wait(SLOW_LOAD_MS - 1);
+    expect(screen.getByText('Φόρτωση…')).toBeTruthy();
+    expect(box()).toBeNull();
+    await wait(1);
+    const shown = box()!;
+    expect(shown).toBeTruthy();
+    expect(screen.getByText('Εκτός σύνδεσης')).toBeTruthy();
+    await answer(0, online);
+    expect(context).toHaveBeenCalledTimes(1);
+    expect(box()).toBe(shown);
+    expect(screen.queryByText('Εκτός σύνδεσης')).toBeNull();
+  });
+
+  it('a slow start whose late answer is definite goes where it always went', async () => {
+    const { context, answer } = heldContext();
+    start(fakeDeviceApi({ context }), paired());
+    await wait(SLOW_LOAD_MS);
+    expect(box()).toBeTruthy();
+    await answer(0, { ok: false, error: { code: 'device_revoked' } });
+    expect(screen.getByRole('heading', ENTRY)).toBeTruthy();
+    cleanup();
+
+    const nextDay = heldContext();
+    start(fakeDeviceApi({ context: nextDay.context }), paired());
+    await wait(SLOW_LOAD_MS);
+    expect(box()).toBeTruthy();
+    await nextDay.answer(0, { ok: true, data: { ...CTX, businessDate: '2026-11-08' } });
+    expect(screen.getByRole('heading', { name: 'Ποιος είσαι;' })).toBeTruthy();
+  });
+
+  it('a slow start without a matching stored session keeps loading', async () => {
+    const store = memoryStore();
+    saveCachedContext(store, CTX);
+    start(fakeDeviceApi({ context: heldContext().context }), store);
+    await wait(SLOW_LOAD_MS * 2);
+    expect(screen.getByText('Φόρτωση…')).toBeTruthy();
+  });
+
+  it('the late answer of a superseded load changes nothing', async () => {
+    const { context, answer } = heldContext();
+    const store = paired();
+    let session = 0;
+    const getOpenClosing = vi.fn<DeviceApi['getOpenClosing']>(() => (session++ === 0 ? fail({ code: 'session_invalid' }) : ok(SNAPSHOT)));
+    start(fakeDeviceApi({ context, getOpenClosing }), store);
+    await wait(SLOW_LOAD_MS); // the cached register opens; its own load answers session_invalid → a second context()
+    expect(context).toHaveBeenCalledTimes(2);
+    await answer(0, { ok: false, error: { code: 'device_revoked' } }); // the old load, while the new one runs
+    expect(screen.getByText('Φόρτωση…')).toBeTruthy();
+    expect(loadCachedContext(store)).toEqual(CTX);
+    await answer(1, { ok: true, data: { ...CTX, businessDate: '2026-11-08' } });
+    expect(screen.getByRole('heading', { name: 'Ποιος είσαι;' })).toBeTruthy();
+    expect(loadCachedContext(store)?.businessDate).toBe('2026-11-08');
+  });
+
+  it('switching stores on a slow line never opens the old store\'s cached register', async () => {
+    const store = paired();
+    const { context, answer } = heldContext();
+    const join = vi.fn<DeviceApi['join']>((_k, _l, opts) => (opts?.switchShop ? ok(undefined) : fail({ code: 'other_shop' })));
+    start(fakeDeviceApi({ join, context }), store, { link: { key: K } });
+    await settle();
+    await answer(0, online);
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Αλλαγή' }));
+    await settle();
+    expect(context).toHaveBeenCalledTimes(2); // the reload for the new store is waiting for its answer
+    await wait(SLOW_LOAD_MS * 2);
+    expect(box()).toBeNull();
+    expect(screen.getByText('Φόρτωση…')).toBeTruthy();
+  });
+
+  it('left open overnight: the timed reload answers session_invalid → the sign-in screen of the new day', async () => {
+    const store = paired();
+    const context = vi.fn<DeviceApi['context']>().mockReturnValueOnce(ok(CTX)).mockReturnValue(ok({ ...CTX, businessDate: '2026-11-08' }));
+    const api = fakeDeviceApi({ context });
+    start(api, store);
+    await settle();
+    expect(box()).toBeTruthy();
+    vi.mocked(api.getOpenClosing).mockImplementation(() => fail({ code: 'session_invalid' }));
+    await wait(VIEW_REFRESH_MS);
+    expect(screen.getByRole('heading', { name: 'Ποιος είσαι;' })).toBeTruthy();
+    expect(loadStaffSession(store)).toBeNull();
+  });
+});
+
+describe('JoinScreen', () => {
+  it('editing the code withdraws the owner question about the old one', async () => {
+    const api = notInStore({ join: vi.fn(() => fail<void>({ code: 'owner_signed_in' })) });
+    start(api);
+    await screen.findByRole('heading', ENTRY);
+    type('Κωδικός καταστήματος', K);
+    fireEvent.click(button('Είσοδος'));
+    expect(await screen.findByRole('button', { name: 'Συνέχεια' })).toBeTruthy();
+    type('Κωδικός καταστήματος', 'BBBB-BBBB-BBBB-BBBB');
+    expect(screen.queryByRole('button', { name: 'Συνέχεια' })).toBeNull();
+    expect(button('Είσοδος').disabled).toBe(false);
   });
 });

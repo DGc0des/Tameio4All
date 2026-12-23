@@ -105,4 +105,16 @@ describe('loadGate', () => {
     expect(await loadGate(api, store, 'iPhone')).toMatchObject({ t: 'load_failed', error: { code: 'device_revoked' } });
     expect(api.join).not.toHaveBeenCalled();
   });
+
+  it('superseded while waiting: writes no context and never joins', async () => {
+    let current = true;
+    const context = vi.fn<DeviceApi['context']>(() => { current = false; return ok(CTX); });
+    await loadGate(fakeDeviceApi({ context }), store, 'iPhone', () => current);
+    expect(loadCachedContext(store)).toBeNull();
+
+    current = true;
+    const api = fakeDeviceApi({ context: vi.fn<DeviceApi['context']>(() => { current = false; return fail({ code: 'not_a_device' }); }) });
+    await loadGate(api, store, 'iPhone', () => current);
+    expect(api.join).not.toHaveBeenCalled();
+  });
 });

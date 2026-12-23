@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import type { DeviceApi, DeviceError, StaffSession } from '../../data/remote/deviceApi';
 import { Card } from '../../ui/Card';
 import { PIN_LENGTH } from '../owner/model/limits';
@@ -7,6 +7,8 @@ import { deviceErrorMessage } from './model/messages';
 interface Props {
   api: DeviceApi;
   shopName: string;
+  /** The phone is offline; when it is back, a name list that failed to load is fetched again. */
+  offline: boolean;
   onSignedIn: (session: StaffSession) => void;
   /** Failures that change the gate (e.g. the phone was revoked). */
   onServerError: (error: DeviceError) => void;
@@ -18,7 +20,7 @@ type StaffList = { s: 'loading' } | { s: 'error'; message: string } | { s: 'ok';
 const unpairs = (e: DeviceError): boolean => e.code === 'device_revoked' || e.code === 'not_a_device';
 
 /** Paired phone, nobody signed in: names and a PIN only — never a number from the register. */
-export function SignInScreen({ api, shopName, onSignedIn, onServerError, onOwner }: Props) {
+export function SignInScreen({ api, shopName, offline, onSignedIn, onServerError, onOwner }: Props) {
   const [list, setList] = useState<StaffList>({ s: 'loading' });
   const [staffId, setStaffId] = useState<string | null>(null);
   const [pin, setPin] = useState('');
@@ -36,6 +38,15 @@ export function SignInScreen({ api, shopName, onSignedIn, onServerError, onOwner
   useEffect(() => {
     void loadStaff();
   }, [loadStaff]);
+
+  // The way back online keeps this screen (and a half-typed PIN), so a failed list has to be retried here.
+  const wasOffline = useRef(offline);
+  useEffect(() => {
+    if (offline) wasOffline.current = true;
+    if (offline || !wasOffline.current || list.s === 'loading') return;
+    wasOffline.current = false;
+    if (list.s === 'error') void loadStaff();
+  }, [offline, list.s, loadStaff]);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();

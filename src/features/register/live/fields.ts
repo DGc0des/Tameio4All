@@ -162,3 +162,9 @@ export interface PendingEdit {
   queuedOffline: boolean;
   seq: number;
 }
+
+/** How many boxes hold edits that have not reached the server; an expense line with its description and amount is one. */
+export function unsentBoxes(pending: readonly PendingEdit[], snapshot: Snapshot | null): number {
+  const mine = snapshot === null ? pending : pending.filter((p) => sameClosing(p, snapshot));
+  return new Set(mine.map((p) => (p.key.startsWith('e:') ? p.key.replace(/:[da]$/, '') : p.key))).size;
+}

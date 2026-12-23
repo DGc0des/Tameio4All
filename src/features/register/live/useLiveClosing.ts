@@ -5,7 +5,7 @@ import type { DeviceError } from '../../../data/remote/deviceApi';
 import type { Draft } from '../draft';
 import type { FieldKey } from './fields';
 import {
-  createSyncEngine, initialEngineState, toLiveState, visibleDraft,
+  createSyncEngine, initialEngineState, toLiveState, VIEW_REFRESH_MS, visibleDraft,
   type EngineState, type LiveState, type SyncEngine, type Writer,
 } from './syncEngine';
 
@@ -85,7 +85,16 @@ export function useLiveClosing(
     });
     engineRef.current = engine;
     engine.start();
+    // A view left open (overnight, or on the counter PC) keeps showing the day it was opened on: reload it when
+    // someone looks at it again, and every VIEW_REFRESH_MS while it stays visible.
+    const refreshIfVisible = () => {
+      if (document.visibilityState === 'visible') engine.refresh();
+    };
+    document.addEventListener('visibilitychange', refreshIfVisible);
+    const refreshTimer = setInterval(refreshIfVisible, VIEW_REFRESH_MS);
     return () => {
+      clearInterval(refreshTimer);
+      document.removeEventListener('visibilitychange', refreshIfVisible);
       engine.dispose();
       if (engineRef.current === engine) engineRef.current = null;
     };

@@ -4,13 +4,13 @@ import type { DResult, DeviceApi, DeviceContext, StaffSession } from './deviceAp
 import { fromServerResult, mapDeviceError } from './deviceErrors';
 import { openShopChannel, parseFieldAck, parseSnapshot } from './live';
 
-type Reply<T> = PromiseLike<{ data: T; error: unknown }>;
+type Reply<T> = PromiseLike<{ data: T; error: unknown; status?: number }>;
 
 /** Awaits a supabase call; never throws — errors (returned or thrown) become DeviceError. */
 async function run<T>(call: Reply<T>): Promise<DResult<T>> {
   try {
-    const { data, error } = await call;
-    return error ? { ok: false, error: mapDeviceError(error) } : { ok: true, data };
+    const { data, error, status } = await call;
+    return error ? { ok: false, error: mapDeviceError(error, status) } : { ok: true, data };
   } catch (e) {
     return { ok: false, error: mapDeviceError(e) };
   }
@@ -33,6 +33,18 @@ export function createDeviceApi(client: SupabaseClient): DeviceApi {
     return { ok: true, data: s ? { anonymous: s.user.is_anonymous === true } : null };
   };
 
+  /**
+   * Every server function call. When the session lookup fails (an expired token that could not be refreshed;
+   * auth-js then repeats that failure for 60 s) supabase-js would send the publishable key instead of the phone's
+   * token, and the server's 42501 would read as «not in a store»: such a call is not sent, it is `network`.
+   * Without a session at all it still goes out, and is refused as `not_a_device`.
+   */
+  const rpc = async (fn: string, args?: Record<string, unknown>): Promise<DResult<unknown>> => {
+    const looked = await session();
+    if (!looked.ok && looked.error.code === 'network') return looked;
+    return run<unknown>(args === undefined ? client.rpc(fn) : client.rpc(fn, args));
+  };
+
   return {
     session,
     async join(key, label, opts) {
@@ -50,11 +62,11 @@ export function createDeviceApi(client: SupabaseClient): DeviceApi {
       } catch (e) {
         return { ok: false, error: mapDeviceError(e) };
       }
-      const r = await run(client.rpc('join_shop', { p_key: key, p_label: label, p_switch: opts?.switchShop === true }));
+      const r = await rpc('join_shop', { p_key: key, p_label: label, p_switch: opts?.switchShop === true });
       return r.ok ? { ok: true, data: undefined } : r;
     },
     async context() {
-      const r = await run(client.rpc('device_context'));
+      const r = await rpc('device_context');
       if (!r.ok) return r;
       const row = (Array.isArray(r.data) ? r.data[0] : null) as Record<string, unknown> | null | undefined;
       if (!row) return { ok: true, data: null };
@@ -69,13 +81,13 @@ export function createDeviceApi(client: SupabaseClient): DeviceApi {
       return { ok: true, data: ctx };
     },
     async listStaff() {
-      const r = await run(client.rpc('list_staff'));
+      const r = await rpc('list_staff');
       if (!r.ok) return r;
       const rows = (Array.isArray(r.data) ? r.data : []) as Record<string, unknown>[];
       return { ok: true, data: rows.map((x) => ({ id: str(x.id), name: str(x.name) })) };
     },
     async signIn(staffId, pin) {
-      const r = await run(client.rpc('staff_sign_in', { p_staff_id: staffId, p_pin: pin }));
+      const r = await rpc('staff_sign_in', { p_staff_id: staffId, p_pin: pin });
       if (!r.ok) return r;
       const failure = fromServerResult(r.data);
       if (failure) return { ok: false, error: failure };
@@ -90,20 +102,18 @@ export function createDeviceApi(client: SupabaseClient): DeviceApi {
       return out.token ? { ok: true, data: out } : { ok: false, error: bad };
     },
     async signOut(token) {
-      await run(client.rpc('staff_sign_out', { p_token: token }));
+      await rpc('staff_sign_out', { p_token: token });
     },
     async submit(token, configId, businessDate, closingNo, inputs, revision, idempotencyKey) {
-      const r = await run(
-        client.rpc('submit_closing', {
-          p_token: token,
-          p_config_id: configId,
-          p_business_date: businessDate,
-          p_inputs: inputs,
-          p_revision: revision,
-          p_idempotency_key: idempotencyKey,
-          p_closing_no: closingNo,
-        }),
-      );
+      const r = await rpc('submit_closing', {
+        p_token: token,
+        p_config_id: configId,
+        p_business_date: businessDate,
+        p_inputs: inputs,
+        p_revision: revision,
+        p_idempotency_key: idempotencyKey,
+        p_closing_no: closingNo,
+      });
       if (!r.ok) return r;
       const failure = fromServerResult(r.data);
       if (failure) return { ok: false, error: failure };
@@ -111,7 +121,7 @@ export function createDeviceApi(client: SupabaseClient): DeviceApi {
       return { ok: true, data: { closingId: str(j.closing_id), repeat: j.repeat === true } };
     },
     async getOpenClosing(token) {
-      const r = await run(client.rpc('get_open_closing', { p_token: token }));
+      const r = await rpc('get_open_closing', { p_token: token });
       if (!r.ok) return r;
       const failure = fromServerResult(r.data);
       if (failure) return { ok: false, error: failure };
@@ -119,16 +129,14 @@ export function createDeviceApi(client: SupabaseClient): DeviceApi {
       return snap ? { ok: true, data: snap } : { ok: false, error: bad };
     },
     async setField(token, businessDate, closingNo, key, value, baseVersion) {
-      const r = await run(
-        client.rpc('set_closing_field', {
-          p_token: token,
-          p_business_date: businessDate,
-          p_key: key,
-          p_value: value,
-          p_base_version: baseVersion,
-          p_closing_no: closingNo,
-        }),
-      );
+      const r = await rpc('set_closing_field', {
+        p_token: token,
+        p_business_date: businessDate,
+        p_key: key,
+        p_value: value,
+        p_base_version: baseVersion,
+        p_closing_no: closingNo,
+      });
       if (!r.ok) return r;
       const failure = fromServerResult(r.data, { key });
       if (failure) return { ok: false, error: failure };
@@ -136,7 +144,7 @@ export function createDeviceApi(client: SupabaseClient): DeviceApi {
       return ack ? { ok: true, data: ack } : { ok: false, error: bad };
     },
     async startNextClosing(token, businessDate, closingNo) {
-      const r = await run(client.rpc('start_next_closing', { p_token: token, p_business_date: businessDate, p_closing_no: closingNo }));
+      const r = await rpc('start_next_closing', { p_token: token, p_business_date: businessDate, p_closing_no: closingNo });
       if (!r.ok) return r;
       const failure = fromServerResult(r.data);
       if (failure) return { ok: false, error: failure };
@@ -145,7 +153,7 @@ export function createDeviceApi(client: SupabaseClient): DeviceApi {
     },
     live: (shop, me, h) => openShopChannel(client, shop, me, h),
     async suggestionData(token) {
-      const r = await run(client.rpc('expense_suggestion_data', { p_token: token }));
+      const r = await rpc('expense_suggestion_data', { p_token: token });
       if (!r.ok) return r;
       const rows = (Array.isArray(r.data) ? r.data : []) as Record<string, unknown>[];
       const data: PastExpense[] = rows

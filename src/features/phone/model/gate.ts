@@ -22,7 +22,9 @@ export type GateEvent =
   | { t: 'signed_in'; session: StaffSession }
   | { t: 'signed_out' }
   | { t: 'server_error'; error: DeviceError }
-  /** Re-check the server: the browser came back online or visible, or the person tapped «Δοκίμασε ξανά». */
+  /** The load is taking long: what the phone could show meanwhile (the load goes on; its answer still counts). */
+  | { t: 'slow'; cached: DeviceContext | null; stored: StaffSession | null }
+  /** «Δοκίμασε ξανά» on a screen with nothing to lose. An offline register / sign-in is re-checked in place instead. */
   | { t: 'retry' };
 
 /** A session counts only for the same shop and the same business date as the context. */
@@ -32,6 +34,13 @@ const matches = (ctx: DeviceContext, session: StaffSession): boolean =>
 function fromContext(ctx: DeviceContext, stored: StaffSession | null, offline: boolean): Gate {
   return stored !== null && matches(ctx, stored) ? { s: 'ready', ctx, session: stored, offline } : { s: 'signed_out', ctx, offline };
 }
+
+/**
+ * A load's answer counts while the phone waits for one: `loading`, or an offline state that a load running in the
+ * background may bring back online (without passing through `loading`, which would unmount what is being typed).
+ */
+const isOffline = (g: Gate): boolean => (g.s === 'ready' || g.s === 'signed_out') && g.offline;
+const awaitsLoad = (g: Gate): boolean => g.s === 'loading' || g.s === 'offline_no_cache' || isOffline(g);
 
 /** `loading` means "fetch the context again": PhoneApp re-runs its one load path whenever the gate enters it. */
 const RELOAD: Gate = { s: 'loading' };
@@ -43,16 +52,26 @@ export function gateReducer(g: Gate, e: GateEvent): Gate {
     case 'no_client':
       return { s: 'unconfigured' };
     case 'loaded':
+      if (!awaitsLoad(g)) return g;
       if (e.ctx !== null) return fromContext(e.ctx, e.stored, false);
       return { s: 'unpaired', notice: g.s === 'loading' ? (g.notice ?? null) : null };
     case 'load_failed':
+      if (!awaitsLoad(g)) return g;
       // invalid_code: the stored link was replaced (load.ts tried it once); the entry screen asks for the new one.
       if (e.error.code === 'device_revoked' || e.error.code === 'not_a_device' || e.error.code === 'invalid_code') {
         return unpairedBy(e.error);
       }
+      // Undecided, and there is an offline register / sign-in on screen: it stays, the next check may decide.
+      if (isOffline(g)) return g;
       // Only a dropped connection falls back to the cache; any other failure must not show a stale register.
       if (e.error.code !== 'network') return { s: 'load_error', error: e.error };
       return e.cached === null ? { s: 'offline_no_cache' } : fromContext(e.cached, e.stored, true);
+    case 'slow': {
+      // Not after the server said «not in a store» (the load carries that notice): only its answer decides then.
+      if (g.s !== 'loading' || g.notice !== undefined || e.cached === null) return g;
+      const shown = fromContext(e.cached, e.stored, true);
+      return shown.s === 'ready' ? shown : g;
+    }
     case 'paired':
       return RELOAD;
     case 'signed_in':
@@ -62,8 +81,7 @@ export function gateReducer(g: Gate, e: GateEvent): Gate {
     case 'signed_out':
       return g.s === 'ready' ? { s: 'signed_out', ctx: g.ctx, offline: g.offline } : g;
     case 'retry':
-      if (g.s === 'offline_no_cache' || g.s === 'load_error') return RELOAD;
-      return (g.s === 'ready' || g.s === 'signed_out') && g.offline ? RELOAD : g;
+      return g.s === 'offline_no_cache' || g.s === 'load_error' ? RELOAD : g;
     case 'server_error':
       switch (e.error.code) {
         case 'device_revoked':

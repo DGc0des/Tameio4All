@@ -29,10 +29,12 @@ export function ExpensesCard({ maxExpenses, draft, derived, history, author, bin
       {draft.expenses.map((expense, index) => (
         <ExpenseRow key={expense.id} expense={expense} index={index} derived={derived} history={history} author={author} binding={binding} />
       ))}
-      {draft.expenses.length < maxExpenses && (
+      {draft.expenses.length < maxExpenses ? (
         <button type="button" className="link" onClick={add}>
           + Έξοδο
         </button>
+      ) : (
+        maxExpenses > 0 && <p className="notice-soft">{`Έως ${maxExpenses} ${maxExpenses === 1 ? 'έξοδο' : 'έξοδα'} ανά κλείσιμο.`}</p>
       )}
     </Card>
   );
@@ -105,7 +107,9 @@ function ExpenseRow({ expense, index, derived, history, author, binding }: RowPr
       {chips.length > 0 && (
         <div className="chips">
           {chips.map((name) => (
-            <button type="button" key={name} className="chip" onClick={() => pickDescription(name)}>
+            // Pressing a chip must not take the focus from the amount: its blur could fill another name (or the
+            // re-render drop the chip) before the click arrives.
+            <button type="button" key={name} className="chip" onMouseDown={(e) => e.preventDefault()} onClick={() => pickDescription(name)}>
               {name}
             </button>
           ))}
