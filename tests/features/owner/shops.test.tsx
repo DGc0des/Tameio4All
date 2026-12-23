@@ -136,7 +136,7 @@ describe('NewShopScreen', () => {
     const [name, config] = (api.createShop as ReturnType<typeof vi.fn>).mock.calls[0] as [string, ShopConfig];
     expect(name).toBe('Δοκιμαστικό');
     expect(config.floatCents).toBe(100000);
-    expect(config.channels).toEqual([{ id: 'ch_1', label: 'WOLT', type: 'delivery' }]);
+    expect(config.channels).toEqual([{ id: expect.stringMatching(/^ch_/), label: 'WOLT', type: 'delivery' }]);
     expect(validateConfig(config)).toEqual([]);
   });
 

@@ -60,7 +60,7 @@ describe('shareCard download fallback', () => {
     await shareCard(card, null);
 
     expect(revoke).not.toHaveBeenCalled();
-    vi.advanceTimersByTime(999);
+    vi.advanceTimersByTime(59_999);
     expect(revoke).not.toHaveBeenCalled();
     vi.advanceTimersByTime(1);
     expect(revoke).toHaveBeenCalledWith('blob:x');

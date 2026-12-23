@@ -800,6 +800,22 @@ describe('closing number and starting the next closing (stage 5)', () => {
     expect(p.api.startNextClosing).not.toHaveBeenCalled();
   });
 
+  it('an open coin calculator closes when the next closing starts: its coins belong to the previous one', async () => {
+    const server = fakeServer({ closingsPlanned: 2 });
+    const p = phone(server, MARIA);
+    await settle();
+    fireEvent.click(p.q.getByRole('button', { name: /^Άθροισμα για/ }));
+    fireEvent.change(within(dialog()).getByLabelText('Ποσό 1'), { target: { value: '50' } });
+    await act(async () => {
+      await server.submit('token-2', FAKE_CONFIG_ID, '2026-11-07', 1, { schema: 2, counts: {}, channelCents: {}, expenses: [] }, server.revision, 'k');
+      await server.startNextClosing('token-2', '2026-11-07', 1);
+    });
+    await settle();
+    expect(header(p)).toContain('2ο κλείσιμο από 2');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(p.api.setField).not.toHaveBeenCalled();
+  });
+
   it("'running' mode shows the running body text", async () => {
     const p = phone(fakeServer({ closingsPlanned: 2, cashMode: 'running' }), MARIA);
     await settle();

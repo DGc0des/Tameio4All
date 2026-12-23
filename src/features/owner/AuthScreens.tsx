@@ -34,7 +34,7 @@ function InviteNotice() {
   );
 }
 
-export function LoginScreen({ api, session, navigate, invited, onSignedIn }: AuthProps & { invited: boolean; onSignedIn: () => void }) {
+export function LoginScreen({ api, session, navigate, invited, onSignedIn, onExit }: AuthProps & { invited: boolean; onSignedIn: () => void; onExit: () => void }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmed, setConfirmed] = useState(false);
@@ -51,7 +51,7 @@ export function LoginScreen({ api, session, navigate, invited, onSignedIn }: Aut
 
   return (
     <div className="app">
-      <OwnerHeader title="Σύνδεση" />
+      <OwnerHeader title="Σύνδεση" onBack={onExit} backLabel="← Ταμείο" />
       <main className="page">
         {invited && <InviteNotice />}
         {phone && <AnonymousWarning confirmed={confirmed} onChange={setConfirmed} />}

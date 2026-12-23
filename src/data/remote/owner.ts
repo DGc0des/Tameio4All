@@ -61,19 +61,33 @@ const toInfo = (s: Session | null): SessionInfo | null =>
 /** en-CA formats as YYYY-MM-DD. */
 const ATHENS_DATE = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Athens' });
 
-/** The one path for owner reads and writes. */
-export function createOwnerApi(client: SupabaseClient): OwnerApi {
+/**
+ * The one path for owner reads and writes. `forgetSession` removes the stored session: auth-js keeps it when it cannot
+ * refresh an expired token (no connection), and the person would be signed in again later.
+ */
+export function createOwnerApi(client: SupabaseClient, forgetSession: () => void): OwnerApi {
+  const signOut = async () => {
+    try {
+      const { error } = await client.auth.signOut({ scope: 'local' });
+      if (error) forgetSession();
+    } catch {
+      forgetSession();
+    }
+  };
   return {
     async session() {
       try {
-        const { data } = await client.auth.getSession();
-        return toInfo(data.session);
-      } catch {
-        return null;
+        const { data, error } = await client.auth.getSession();
+        return error && mapError(error).code === 'network' ? 'offline' : toInfo(data.session);
+      } catch (e) {
+        return mapError(e).code === 'network' ? 'offline' : null;
       }
     },
     onAuthChange(cb) {
-      const { data } = client.auth.onAuthStateChange((_event, s) => cb(toInfo(s)));
+      // INITIAL_SESSION also says null when the lookup merely failed; session() is what tells the two apart.
+      const { data } = client.auth.onAuthStateChange((event, s) => {
+        if (event !== 'INITIAL_SESSION' || s !== null) cb(toInfo(s));
+      });
       return () => data.subscription.unsubscribe();
     },
     signIn: async (email, password) =>
@@ -87,13 +101,7 @@ export function createOwnerApi(client: SupabaseClient): OwnerApi {
       return r.error.code === 'network' ? r : { ok: false, error: { code: 'link_invalid' } };
     },
     updatePassword: async (password) => done(await run(client.auth.updateUser({ password }) as AuthCall)),
-    async signOut() {
-      try {
-        await client.auth.signOut({ scope: 'local' });
-      } catch {
-        // scope 'local' clears the stored session even when the server can't be reached
-      }
-    },
+    signOut,
     async listShops() {
       const r = await run(client.rpc('my_shops'));
       if (!r.ok) return r;
@@ -207,13 +215,7 @@ export function createOwnerApi(client: SupabaseClient): OwnerApi {
       done(await run(client.rpc('owner_delete_shop', { p_shop_id: shopId, p_confirm_name: confirmName }))),
     async deleteAccount() {
       const r = done(await run(client.rpc('owner_delete_account')));
-      if (r.ok) {
-        try {
-          await client.auth.signOut({ scope: 'local' });
-        } catch {
-          // the account is gone; the stored session is useless either way
-        }
-      }
+      if (r.ok) await signOut();
       return r;
     },
     joinKey: async (shopId) => keyResult(await run(client.rpc('owner_get_join_key', { p_shop_id: shopId }))),

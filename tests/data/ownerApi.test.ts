@@ -6,7 +6,7 @@ import { createOwnerApi } from '../../src/data/remote/owner';
 type Reply = { data: unknown; error: unknown };
 
 /** Records every call; `from(...)` returns a chainable builder that resolves to `reply`. */
-function fake(reply: Reply, authReply: Reply = { data: {}, error: null }) {
+function fake(reply: Reply, authReply: Reply = { data: {}, error: null }, auth: Record<string, unknown> = {}) {
   const calls: unknown[][] = [];
   const builder: Record<string, unknown> = {};
   for (const m of ['select', 'update', 'eq', 'is', 'order', 'limit']) {
@@ -32,9 +32,10 @@ function fake(reply: Reply, authReply: Reply = { data: {}, error: null }) {
         calls.push(['signOut', ...args]);
         return Promise.resolve({ error: null });
       },
+      ...auth,
     },
   };
-  return { api: createOwnerApi(client as unknown as SupabaseClient), calls };
+  return { api: createOwnerApi(client as unknown as SupabaseClient, () => calls.push(['forgetSession'])), calls };
 }
 
 describe('createOwnerApi', () => {
@@ -131,6 +132,44 @@ describe('createOwnerApi', () => {
       .toEqual({ ok: false, error: { code: 'confirm_mismatch' } });
   });
 
+  // auth-js answers this way when an expired access token cannot be refreshed without a connection.
+  const refreshFailed = { name: 'AuthRetryableFetchError', message: 'Failed to fetch', status: 0 };
+
+  it('session(): a lookup that failed for the connection is «offline», not signed out', async () => {
+    const none: Reply = { data: null, error: null };
+    const lookup = (r: () => Promise<unknown>) => fake(none, undefined, { getSession: r }).api.session();
+    expect(await lookup(() => Promise.resolve({ data: { session: null }, error: refreshFailed }))).toBe('offline');
+    expect(await lookup(() => Promise.reject(new TypeError('Failed to fetch')))).toBe('offline');
+    expect(await lookup(() => Promise.resolve({ data: { session: null }, error: null }))).toBeNull();
+    expect(await lookup(() => Promise.resolve({ data: { session: null }, error: { message: 'Invalid Refresh Token', status: 400 } }))).toBeNull();
+  });
+
+  it('signOut() removes the stored session itself when auth-js could not', async () => {
+    const none: Reply = { data: null, error: null };
+    const kept = fake(none, undefined, { signOut: () => Promise.resolve({ error: refreshFailed }) });
+    await kept.api.signOut();
+    expect(kept.calls).toEqual([['forgetSession']]);
+    const fine = fake(none);
+    await fine.api.signOut();
+    expect(fine.calls).toEqual([['signOut', { scope: 'local' }]]);
+  });
+
+  it('onAuthChange ignores an empty INITIAL_SESSION (a failed lookup says the same)', () => {
+    let emit: (event: string, session: unknown) => void = () => {};
+    const { api } = fake({ data: null, error: null }, undefined, {
+      onAuthStateChange: (cb: typeof emit) => {
+        emit = cb;
+        return { data: { subscription: { unsubscribe: () => {} } } };
+      },
+    });
+    const seen: unknown[] = [];
+    api.onAuthChange((s) => seen.push(s));
+    emit('INITIAL_SESSION', null);
+    expect(seen).toEqual([]);
+    emit('SIGNED_OUT', null);
+    expect(seen).toEqual([null]);
+  });
+
   it('listStaff asks only for rows that are not erased', async () => {
     const { api, calls } = fake({ data: [], error: null });
     await api.listStaff('s1');
@@ -193,7 +232,7 @@ describe('createOwnerApi', () => {
 
   it('maps a thrown fetch to network', async () => {
     const { api } = fake({ data: null, error: null });
-    const throwing = createOwnerApi({ rpc: () => Promise.reject(new TypeError('Failed to fetch')) } as unknown as SupabaseClient);
+    const throwing = createOwnerApi({ rpc: () => Promise.reject(new TypeError('Failed to fetch')) } as unknown as SupabaseClient, () => {});
     expect(await throwing.unlockStaff('x')).toEqual({ ok: false, error: { code: 'network' } });
     expect(api).toBeTruthy();
   });

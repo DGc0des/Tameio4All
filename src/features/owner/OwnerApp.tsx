@@ -52,7 +52,7 @@ function afterSignIn(store: KeyValueStore): OwnerRoute {
 }
 
 function ConnectedOwnerApp({ route, navigate, api, store, now = systemNow, redirect = null, onRedirectHandled, redirectBase, onExit }: OwnerAppProps & { api: OwnerApi }) {
-  const [session, setSession] = useState<SessionInfo | null | 'loading'>('loading');
+  const [session, setSession] = useState<SessionInfo | null | 'loading' | 'offline'>('loading');
   const [linkError, setLinkError] = useState<LinkProblem | null>(null);
   // Shared across StrictMode's double effect run so the one-time code is exchanged exactly once.
   const exchange = useRef<Promise<Result<void>> | null>(null);
@@ -93,38 +93,56 @@ function ConnectedOwnerApp({ route, navigate, api, store, now = systemNow, redir
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const owner = session !== 'loading' && session !== null && !session.anonymous ? session : null;
+  const known = session === 'loading' || session === 'offline' ? null : session;
+  const undecided = session === 'loading' || session === 'offline';
+  const owner = known !== null && !known.anonymous ? known : null;
   const ownerId = owner?.userId ?? null;
 
   // Keep an invite opened while signed out across login / signup (and the confirmation email's round trip).
   const inviteToken = route.name === 'invite' ? route.token : null;
-  const signedOutOnInvite = route.name === 'invite' && session !== 'loading' && owner === null;
+  const signedOutOnInvite = route.name === 'invite' && !undecided && owner === null;
   useEffect(() => {
     if (signedOutOnInvite && inviteToken !== null) savePendingInvite(store, inviteToken);
   }, [signedOutOnInvite, inviteToken, store]);
 
   // After any sign-in (not only a signup confirmation), a stored invite resumes: once per signed-in person and mount,
   // so «Στα καταστήματα» from an invite that cannot be accepted yet does not bounce back to it.
+  // Someone who opened a shop address already signed in is left there.
   const resumedFor = useRef<string | null>(null);
+  const sawSignedOut = useRef(false);
   useEffect(() => {
+    if (undecided) return;
     if (ownerId === null) {
       resumedFor.current = null;
+      sawSignedOut.current = true;
       return;
     }
     if (resumedFor.current === ownerId) return;
     resumedFor.current = ownerId;
-    if (route.name !== 'login' && route.name !== 'shops') return;
+    const signedInHere = sawSignedOut.current && (route.name === 'shop' || route.name === 'new');
+    if (route.name !== 'login' && route.name !== 'shops' && !signedInHere) return;
     const pending = loadPendingInvite(store);
     if (pending !== null) navigate({ name: 'invite', token: pending }, { replace: true });
-  }, [ownerId, route.name, store, navigate]);
+  }, [undecided, ownerId, route.name, store, navigate]);
+
+  // «No connection»: ask again when it is back (auth-js also reports the refreshed session through onAuthChange).
+  const offline = session === 'offline';
+  useEffect(() => {
+    if (!offline) return;
+    const again = () => void refresh();
+    window.addEventListener('online', again);
+    return () => window.removeEventListener('online', again);
+  }, [offline, refresh]);
 
   /** «Σύνδεση με άλλο λογαριασμό»: signs out but stays on the invite route (which then shows the login). */
   const switchAccount = useCallback(async () => {
+    setSession('loading'); // offline with an expired token this takes a while
     await api.signOut();
     setSession(null);
   }, [api]);
 
   const signOut = useCallback(async () => {
+    setSession('loading');
     await api.signOut();
     setSession(null);
     navigate({ name: 'login' }, { replace: true });
@@ -155,9 +173,32 @@ function ConnectedOwnerApp({ route, navigate, api, store, now = systemNow, redir
     );
   }
 
+  if (session === 'offline') {
+    return (
+      <div className="app">
+        <OwnerHeader title="Δεν υπάρχει σύνδεση" onBack={onExit} backLabel="← Ταμείο" />
+        <main className="page">
+          <Card>
+            <p>Η διαχείριση χρειάζεται σύνδεση στο internet. Ο λογαριασμός σου παραμένει συνδεδεμένος σε αυτή τη συσκευή.</p>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => {
+                setSession('loading');
+                void refresh();
+              }}
+            >
+              Δοκίμασε ξανά
+            </button>
+          </Card>
+        </main>
+      </div>
+    );
+  }
+
   /** An invite is being opened, or waits for this sign-in: the forms say so. */
   const invited = owner === null && (inviteToken !== null || loadPendingInvite(store) !== null);
-  const login = <LoginScreen api={api} session={session} navigate={navigate} invited={invited} onSignedIn={() => void refresh()} />;
+  const login = <LoginScreen api={api} session={session} navigate={navigate} invited={invited} onSignedIn={() => void refresh()} onExit={onExit} />;
 
   switch (route.name) {
     case 'login':

@@ -364,6 +364,14 @@ All fixed on `stage-7-hardening` unless the status says otherwise.
 | M53 | A removed or demoted manager still knows the store link and the PINs they set, and could enter as a phone; the screen said access was lost | The sheet says so and points to «Νέος σύνδεσμος» and new PINs; `set_staff_pin` now also ends the cashier's sessions | fixed (by design not automatic) |
 | M54 | Expense suggestions: PostgREST returns 1000 rows at most and the oldest came first, so a busy shop stopped learning | The newest 1000 lines | fixed |
 | M55 | Joining while the owner replaced the store key could leave the phone in; `owner_rotate_join_key` and a sign-in could deadlock | One lock order, key row held until commit; both reproduced and then fixed in `races.mjs` | fixed |
+| M56 | (second scan) After a deploy, weak Wi-Fi could give the new page without its files: a blank screen although a complete build was stored | The service worker always opens its own stored build; the update comes through the notice | fixed |
+| L121 | (second scan) A coin calculator left open while the next closing started wrote the old coins into it | It closes with its closing | fixed |
+| L122 | (second scan) A load answered before a resubmit brought the older «Υποβλήθηκε» back | `laterSubmit` | fixed |
+| M57 | (second scan) A deleted channel's id went to the next new channel, and the month report added the two together (example: 500,00 of WOLT shown as ΔΩΡΟΚΑΡΤΕΣ) | New channels and totals get ids that never repeat (`freshId`). A shop that already reused an id keeps those months merged | fixed |
+| M58 | (second scan) «Αποσύνδεση» of the owner without a connection and with an expired token was undone when the connection came back: auth-js keeps the session it cannot refresh | `signOut` removes the stored session itself | fixed |
+| L123 | (second scan) The owner area opened offline with an expired token showed the login | «Δεν υπάρχει σύνδεση» with a retry | fixed |
+| L124 | (second scan) A waiting invite was not opened after signing in from a shop address | It resumes from there too | fixed |
+| L125 | (second scan) The owner login had no way back to the register (installed app: no browser buttons) | «← Ταμείο» | fixed |
 | L115 | A server 502/503/504/429 stopped the live register until «Δοκίμασε ξανά» | Mapped to `network` (retried) | fixed |
 | L116 | `order` of an expense line was any JSON number (100 000 digits in every snapshot) | At most 32 characters | fixed |
 | L117 | The email of a removed member or a withdrawn invite was kept for good | Cleared on removal | fixed |

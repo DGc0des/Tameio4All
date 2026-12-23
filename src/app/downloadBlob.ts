@@ -6,9 +6,9 @@ export function downloadBlob(blob: Blob, filename: string): void {
   link.download = filename;
   // Safari on iOS ignores a click on an <a> that isn't in the document, and revoking the object
   // URL synchronously can race the download starting — so attach, click, detach, then revoke
-  // after a delay long enough for the browser to have picked up the blob.
+  // after a long delay: iOS asks the person first and reads the blob only after their tap.
   document.body.appendChild(link);
   link.click();
   link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }

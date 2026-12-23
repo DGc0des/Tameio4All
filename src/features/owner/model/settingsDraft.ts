@@ -1,6 +1,7 @@
 import { validateConfig, type ChannelType, type ShopConfig, type Term, type TotalDef } from '../../../core/config';
 import { EUR_DENOMINATIONS } from '../../../core/denominations';
 import type { Cents } from '../../../core/money';
+import { randomId } from '../../../app/ids';
 
 export type SettingsAction =
   | { type: 'setFloat'; cents: Cents }
@@ -28,12 +29,11 @@ export interface ApplyResult {
   blockedBy: string[];
 }
 
-export function nextId(prefix: string, taken: ReadonlySet<string>): string {
-  for (let n = 1; ; n++) {
-    const id = `${prefix}_${n}`;
-    if (!taken.has(id)) return id;
-  }
-}
+/**
+ * An id no channel or total of this shop ever had. Never a free number: a deleted channel's id would go to the next new
+ * one, and the month report, which spans several configs, would add the two together.
+ */
+export const freshId = (prefix: 'ch' | 't'): string => `${prefix}_${randomId().toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 12)}`;
 
 /** Structurally a ShopConfig (content errors such as an empty label are allowed while editing). */
 export function isEditableConfig(x: unknown): x is ShopConfig {
@@ -44,8 +44,8 @@ const flip = (term: Term): Term => ({ ...term, sign: term.sign === 1 ? -1 : 1 })
 const usesChannel = (t: TotalDef, id: string): boolean => t.terms.some((x) => x.ref.kind === 'channel' && x.ref.id === id);
 const usesTotal = (t: TotalDef, id: string): boolean => t.terms.some((x) => x.ref.kind === 'total' && x.ref.id === id);
 
-/** Pure: never mutates `config`. Refuses removals that would leave dangling references. */
-export function applySettings(config: ShopConfig, action: SettingsAction): ApplyResult {
+/** Never mutates `config`; pure apart from `newId`. Refuses removals that would leave dangling references. */
+export function applySettings(config: ShopConfig, action: SettingsAction, newId: typeof freshId = freshId): ApplyResult {
   const ok = (next: ShopConfig): ApplyResult => ({ config: next, blockedBy: [] });
   const mapTotal = (id: string, f: (t: TotalDef) => TotalDef): ApplyResult =>
     ok({ ...config, totals: config.totals.map((t) => (t.id === id ? f(t) : t)) });
@@ -63,7 +63,7 @@ export function applySettings(config: ShopConfig, action: SettingsAction): Apply
     case 'setEnvelopeTotal':
       return ok({ ...config, envelopeTotalId: action.id });
     case 'addChannel': {
-      const id = nextId('ch', new Set(config.channels.map((c) => c.id)));
+      const id = newId('ch');
       return ok({ ...config, channels: [...config.channels, { id, label: action.label, type: action.channelType }] });
     }
     case 'renameChannel':
@@ -76,7 +76,7 @@ export function applySettings(config: ShopConfig, action: SettingsAction): Apply
       return ok({ ...config, channels: config.channels.filter((c) => c.id !== action.id) });
     }
     case 'addTotal': {
-      const id = nextId('t', new Set(config.totals.map((t) => t.id)));
+      const id = newId('t');
       const total: TotalDef = { id, label: action.label, terms: [], showInSummary: true, showInShare: true };
       return ok({ ...config, totals: [...config.totals, total] });
     }

@@ -689,9 +689,11 @@ nothing (every account counts as confirmed) — verify it is on.
 ### PWA, month report and hardening (stage 7)
 Branch `stage-7-hardening`. What was found and fixed is in `PROJECT_STATUS.md` («Stage 7»); verification limits there too.
 - **Installable app.** `src/pwa/sw.js` is the hand-written service worker source; `build/pwaPlugin.ts` fills in the version and
-  the file list and writes `dist/sw.js` (generated: edit the source). Navigations are network-first (4 s, then the cached
-  page); built files are cache-first; other origins and non-GET requests are never touched. A new version waits and
-  `UpdateNotice` offers it; it never takes over by itself (no unsent typing is lost to a reload). Registered only in
+  the file list and writes `dist/sw.js` (generated: edit the source). The page and the built files
+  are always served from the stored build, never the page from the network: a new page would need files the old worker does not
+  have, which on weak Wi-Fi is a blank screen. Other origins and non-GET requests are never touched. A new version waits and
+  `UpdateNotice` offers it; it takes over by itself only once every tab was closed. So after a deploy an open or reopened phone
+  can run the old build for a while: **every migration must keep the previous client working.** Registered only in
   production builds (`src/pwa/register.ts`, `AppUpdates`).
 - **Month report** («Μήνας» in «Ιστορικό»): `history/report.ts` (pure) builds it from `owner_list_closings` through
   `summarizeDay`/`evaluateTotals`; `daysCsv`/`expensesCsv` are Excel files with formula-injection guarding. No server code.
@@ -699,6 +701,11 @@ Branch `stage-7-hardening`. What was found and fixed is in `PROJECT_STATUS.md` (
   control for it and a different stored value alone is not a change (`toPublish`). Text that is not a value (float, tare
   grams) never reaches the draft and blocks publishing. «Αποβάρα» shows only for configs that have `tareItems`. The sections
   are disabled while a publish is in flight.
+- **Channel and total ids never repeat** (`freshId`): the month report spans several configs and keys its columns by id, so a
+  reused id would add two different channels together.
+- **Owner session.** `OwnerApi.session()` answers `'offline'` when a stored session could not be checked (expired token, no
+  connection): the owner area then shows «Δεν υπάρχει σύνδεση», never the login. `signOut` removes the stored session itself when
+  auth-js returns an error, because auth-js keeps a session it cannot refresh.
 - **Unsaved corrections** are guarded by `useLeaveGuard` (owned by `ShopLayout`): every new way out of a shop screen must go
   through `guard.leave`; hash changes and page close are intercepted; a successful save and «Φόρτωση νέας» never ask.
 - **Email links.** A failed code exchange can never be retried with the same code; `LinkErrorScreen` offers the login (signup)

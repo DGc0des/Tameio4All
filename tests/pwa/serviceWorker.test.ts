@@ -1,14 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { renderServiceWorker, shellUrls } from '../../build/pwaPlugin';
 
 const source = readFileSync(new URL('../../src/pwa/sw.js', import.meta.url), 'utf8');
 const ORIGIN = 'https://app.example';
-
-afterEach(() => {
-  vi.useRealTimers();
-});
 
 /** Runs the real generated worker against an in-memory Cache API. */
 function startWorker(fetchImpl: (url: string) => Promise<Response>, urls = ['/', '/assets/app.js']) {
@@ -90,28 +86,21 @@ describe('service worker', () => {
     expect(await text(w.request('/assets/app.js'))).toBe('net /assets/app.js');
   });
 
-  it('prefers the network page, so a new deploy is seen on the next open', async () => {
+  it('opens the page and files of its own build after a deploy, never the new page with old files', async () => {
     let body = 'old';
     const w = startWorker(async () => new Response(body));
     await w.lifecycle('install');
     body = 'new';
-    expect(await text(w.request('/', { mode: 'navigate' }))).toBe('new');
+    expect(await text(w.request('/', { mode: 'navigate' }))).toBe('old');
+    expect(await text(w.request('/index.html', { mode: 'navigate' }))).toBe('old');
+    expect(await text(w.request('/assets/app.js'))).toBe('old');
   });
 
-  it('uses the stored page when the network is stalled or the host fails', async () => {
-    vi.useFakeTimers();
-    let mode: 'ok' | 'stall' | '503' = 'ok';
-    const w = startWorker(async () => {
-      if (mode === 'stall') return new Promise<Response>(() => {});
-      return new Response(mode, { status: mode === '503' ? 503 : 200 });
-    });
+  it('asks the network when the browser has cleared the stored page', async () => {
+    const w = startWorker(async () => new Response('net'));
     await w.lifecycle('install');
-    mode = 'stall';
-    const stalled = text(w.request('/', { mode: 'navigate' }));
-    await vi.advanceTimersByTimeAsync(4000);
-    expect(await stalled).toBe('ok');
-    mode = '503';
-    expect(await text(w.request('/', { mode: 'navigate' }))).toBe('ok');
+    w.stores.clear();
+    expect(await text(w.request('/', { mode: 'navigate' }))).toBe('net');
   });
 
   it('leaves Supabase, writes and unknown files alone', () => {

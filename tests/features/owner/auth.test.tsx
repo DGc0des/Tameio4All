@@ -186,3 +186,27 @@ describe('sign out', () => {
     expect(api.signOut).toHaveBeenCalled();
   });
 });
+
+describe('owner area without a connection', () => {
+  it('an expired session that cannot be checked shows «no connection», never the login, and recovers', async () => {
+    let answer: 'offline' | { email: string; userId: string; anonymous: boolean } = 'offline';
+    const onExit = vi.fn();
+    start({ name: 'shops' }, fakeApi({ session: vi.fn(() => Promise.resolve(answer)) }), { onExit });
+    expect(await screen.findByRole('heading', { name: 'Δεν υπάρχει σύνδεση' })).toBeTruthy();
+    expect(screen.queryByLabelText('Κωδικός')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Δοκίμασε ξανά' }));
+    expect(await screen.findByRole('heading', { name: 'Δεν υπάρχει σύνδεση' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '← Ταμείο' }));
+    expect(onExit).toHaveBeenCalled();
+    answer = { email: 'o@test.gr', userId: 'u', anonymous: false };
+    fireEvent(window, new Event('online'));
+    expect(await screen.findByRole('heading', { name: 'Καταστήματα' })).toBeTruthy();
+  });
+
+  it('the login leads back to the register', async () => {
+    const onExit = vi.fn();
+    start({ name: 'login' }, signedOut(), { onExit });
+    fireEvent.click(await screen.findByRole('button', { name: '← Ταμείο' }));
+    expect(onExit).toHaveBeenCalled();
+  });
+});

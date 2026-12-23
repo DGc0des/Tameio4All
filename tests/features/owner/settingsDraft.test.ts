@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { minus, newShopConfig, plus, validateConfig, type ShopConfig } from '../../../src/core/config';
 import { juiceBarPreset } from '../../../src/core/presets';
-import { applySettings, isEditableConfig, nextId, type SettingsAction } from '../../../src/features/owner/model/settingsDraft';
+import { applySettings, freshId, isEditableConfig, type SettingsAction } from '../../../src/features/owner/model/settingsDraft';
 import { formulaText, termLabel, termOptions } from '../../../src/features/owner/model/terms';
 
 const jj = (): ShopConfig => structuredClone(juiceBarPreset) as ShopConfig;
-const apply = (c: ShopConfig, ...actions: SettingsAction[]) =>
-  actions.reduce((acc, a) => applySettings(acc, a).config, c);
+/** Predictable ids: ch_1, ch_2, t_1… counted per call. */
+const apply = (c: ShopConfig, ...actions: SettingsAction[]) => {
+  const used = { ch: c.channels.filter((x) => x.id.startsWith('ch_')).length, t: c.totals.filter((x) => x.id.startsWith('t_')).length };
+  return actions.reduce((acc, a) => applySettings(acc, a, (prefix) => `${prefix}_${++used[prefix]}`).config, c);
+};
 
 describe('applySettings', () => {
   it('edits general settings and keeps denominations in EUR order', () => {
@@ -73,9 +76,15 @@ describe('applySettings', () => {
   });
 });
 
-describe('nextId / isEditableConfig', () => {
-  it('picks the smallest free id', () => {
-    expect(nextId('ch', new Set(['ch_1', 'ch_3']))).toBe('ch_2');
+describe('freshId / isEditableConfig', () => {
+  it('never gives a deleted channel’s id to a new one, and the id is valid', () => {
+    let c = applySettings(newShopConfig(), { type: 'addChannel', label: 'WOLT', channelType: 'delivery' }).config;
+    const old = c.channels[0]!.id;
+    c = applySettings(c, { type: 'removeChannel', id: old }).config;
+    c = applySettings(c, { type: 'addChannel', label: 'ΔΩΡΟΚΑΡΤΕΣ', channelType: 'noncash_other' }).config;
+    expect(c.channels[0]!.id).not.toBe(old);
+    expect(validateConfig(c)).toEqual([]);
+    expect(freshId('t')).toMatch(/^t_[a-z0-9]{12}$/);
   });
 
   it('accepts content errors but not structural ones', () => {

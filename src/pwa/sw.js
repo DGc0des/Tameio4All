@@ -7,8 +7,6 @@ const VERSION = '__VERSION__';
 const PRECACHE = '__PRECACHE__';
 const PREFIX = 'tameio4all-shell-';
 const CACHE = PREFIX + VERSION;
-/** How long opening the page waits for the network before the stored shell is used (weak Wi-Fi). */
-const NAVIGATION_TIMEOUT_MS = 4000;
 
 self.addEventListener('install', (event) => {
   // cache: 'reload' skips the HTTP cache, so a precached index.html is never older than its assets.
@@ -31,18 +29,14 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-/** Newest page from the network; the stored one when there is no network, it is too slow, or the host errors. */
+/**
+ * The stored page, always: it matches the stored files. A newer page from the network would need files this worker does
+ * not have, and on weak Wi-Fi that is a blank screen. A new build arrives as a new worker instead (UpdateNotice, or by
+ * itself once every tab was closed).
+ */
 async function openPage(request) {
   const cache = await caches.open(CACHE);
-  let timer;
-  const slow = new Promise((resolve) => {
-    timer = setTimeout(() => resolve(null), NAVIGATION_TIMEOUT_MS);
-  });
-  const network = fetch(request).catch(() => null);
-  const first = await Promise.race([network, slow]);
-  clearTimeout(timer);
-  if (first !== null && first.status < 500) return first;
-  return (await cache.match('/', { ignoreVary: true })) ?? (await network) ?? Response.error();
+  return (await cache.match('/', { ignoreVary: true })) ?? fetch(request);
 }
 
 async function openFile(request) {

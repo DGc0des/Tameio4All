@@ -415,6 +415,22 @@ describe('errors', () => {
 });
 
 describe('presence, focus and submitted', () => {
+  it('a load answered before a newer submit does not bring the older one back', async () => {
+    const first = { closingId: 'c1', staffName: 'ΜΑΡΙΑ', at: '2026-11-07T19:00:00Z', revision: 1, closingNo: 1 };
+    const second = { closingId: 'c2', staffName: 'ΝΙΚΟΣ', at: '2026-11-07T19:05:00Z', revision: 3, closingNo: 1 };
+    const before = { ...snap(), revision: 3, lastSubmit: first };
+    const t = await mount(before);
+    let answer: (r: { ok: true; data: Snapshot }) => void = () => {};
+    t.writer.load.mockImplementationOnce(() => new Promise((r) => { answer = r; }));
+    act(() => { void t.r.resync(); });
+    act(() => t.ch.emitSubmitted(second));
+    await act(async () => answer({ ok: true, data: before }));
+    await settle();
+    expect(t.r.state.snapshot?.lastSubmit?.closingId).toBe('c2');
+    act(() => t.ch.emitSubmitted(first)); // a late broadcast of the older one
+    expect(t.r.state.snapshot?.lastSubmit?.closingId).toBe('c2');
+  });
+
   it('passes presence through, sends focus to the channel and records a submit', async () => {
     const t = await mount(snap());
     act(() => t.ch.emitPresence([{ name: 'ΝΙΚΟΣ', focus: 'c:wolt' }]));

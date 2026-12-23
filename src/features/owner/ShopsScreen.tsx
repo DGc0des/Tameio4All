@@ -40,7 +40,7 @@ function DeleteAccountSheet({ api, store, shops, onDeleted, onClose }: {
   useEffect(() => {
     let cancelled = false;
     void api.session().then((s) => {
-      if (!cancelled) setEmail(s?.email ?? null);
+      if (!cancelled) setEmail(s === 'offline' ? null : (s?.email ?? null));
     });
     return () => {
       cancelled = true;

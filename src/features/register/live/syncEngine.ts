@@ -5,7 +5,7 @@ import type { DResult, DeviceError } from '../../../data/remote/deviceApi';
 import type { LiveChannel, LiveFieldEvent, LiveHandlers, LiveStatus } from '../../../data/remote/live';
 import { deviceErrorMessage } from '../../phone/model/messages';
 import type { Draft } from '../draft';
-import { isFieldKey, isFieldValue, sameClosing, type FieldAck, type FieldKey, type PendingEdit, type ServerField, type Snapshot } from './fields';
+import { isFieldKey, isFieldValue, laterSubmit, sameClosing, type FieldAck, type FieldKey, type PendingEdit, type ServerField, type Snapshot } from './fields';
 import { applyServerField, draftFromFields, fieldLabel, revisionGap } from './merge';
 
 /**
@@ -225,7 +225,7 @@ export function reduceLoaded(s: EngineState, loaded: Snapshot): EngineState {
     for (const [k, f] of Object.entries(old.fields)) {
       if (fields[k] === undefined || fields[k].version < f.version) fields[k] = f;
     }
-    snapshot = { ...loaded, fields, revision: Math.max(old.revision, loaded.revision), lastSubmit: loaded.lastSubmit ?? old.lastSubmit };
+    snapshot = { ...loaded, fields, revision: Math.max(old.revision, loaded.revision), lastSubmit: laterSubmit(loaded.lastSubmit, old.lastSubmit) };
   }
   const keep = s.pending.filter((p) => sameClosing(p, snapshot));
   const dropped = keep.length !== s.pending.length;
@@ -532,7 +532,7 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
             void resync();
             return;
           }
-          set({ ...s, snapshot: { ...s.snapshot, lastSubmit: info } });
+          set({ ...s, snapshot: { ...s.snapshot, lastSubmit: laterSubmit(info, s.snapshot.lastSubmit) } });
         },
         onClosingStarted() {
           if (disposed) return;

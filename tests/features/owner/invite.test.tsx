@@ -190,6 +190,23 @@ describe('OwnerApp invite route', () => {
     expect(api.inviteInfo).toHaveBeenCalledWith(TOKEN);
   });
 
+  it.each([{ name: 'shop', shopId: 's1', tab: 'history' }, { name: 'new' }] as OwnerRoute[])('a stored invite, then a password login on a $name address: resumes the invite', async (route) => {
+    const store = memoryStore();
+    savePendingInvite(store, TOKEN);
+    const { navigate } = start(route, loginApi(), store);
+    await screen.findByText(/Έχεις μια πρόσκληση/);
+    signInThroughForm();
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith({ name: 'invite', token: TOKEN }, { replace: true }));
+  });
+
+  it('opening a shop address already signed in is not interrupted by a stored invite', async () => {
+    const store = memoryStore();
+    savePendingInvite(store, TOKEN);
+    const { navigate } = start({ name: 'new' }, fakeApi(), store);
+    await screen.findByLabelText('Όνομα καταστήματος');
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
   it('a stored invite, then a password login on the login route: resumes the invite', async () => {
     const api = loginApi();
     const store = memoryStore();

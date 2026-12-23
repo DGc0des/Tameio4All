@@ -355,6 +355,7 @@ export function RegisterScreen(props: RegisterProps) {
       {banner}
       <main className="page">
         <LiveClosingView
+          key={`${snapshot.businessDate}:${snapshot.closingNo}`} // an open calculator belongs to the closing it was opened on
           config={config}
           draft={draft}
           derived={derived}
