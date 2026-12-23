@@ -167,23 +167,21 @@ export function ClosingView({ api, shopId, day, closing, editing, onEdit, onCanc
       {shown === null ? (
         <p className="notice-soft">Δεν διαβάζεται</p>
       ) : (
-        <Numbers shown={shown} diff={diff} onEnvelope={() => setEnvelopeOpen(true)} />
-      )}
-      {shown !== null && canCorrect &&
-        (selected === null ? (
-          <button type="button" className="btn btn-primary" onClick={onEdit}>
-            Αποθήκευση ως κλείσιμο
-          </button>
-        ) : (
-          isCurrent &&
-          (isLive ? (
-            <p className="notice-soft">Οι σημερινές αλλαγές γίνονται από «Σήμερα».</p>
-          ) : (
-            <button type="button" className="btn btn-primary" onClick={onEdit}>
-              Διόρθωση
+        <>
+          <Numbers shown={shown} diff={diff} />
+          <div className="sheet-actions">
+            <button type="button" className="btn btn-text" onClick={() => setEnvelopeOpen(true)}>
+              Φάκελος
             </button>
-          ))
-        ))}
+            {canCorrect && (selected === null || (isCurrent && !isLive)) && (
+              <button type="button" className="btn btn-primary" onClick={onEdit}>
+                {selected === null ? 'Αποθήκευση ως κλείσιμο' : 'Διόρθωση'}
+              </button>
+            )}
+          </div>
+          {canCorrect && isCurrent && isLive && <p className="notice-soft">Οι σημερινές αλλαγές γίνονται από «Σήμερα».</p>}
+        </>
+      )}
       {versions.length > 1 && (
         <Card title={`${versions.length} υποβολές`}>
           {versions.map((v) => (
@@ -225,7 +223,7 @@ const Was = ({ cents }: { cents: Cents | undefined }) =>
     </>
   );
 
-function Numbers({ shown, diff, onEnvelope }: { shown: Breakdown; diff: BreakdownDiff | null; onEnvelope: () => void }) {
+function Numbers({ shown, diff }: { shown: Breakdown; diff: BreakdownDiff | null }) {
   const denominations = [...shown.denominations, ...(diff?.removedDenominations ?? []).map((d) => ({ ...d, removed: true }))];
   const channels = [...shown.channels, ...(diff?.removedChannels ?? []).map((c) => ({ ...c, removed: true }))];
   const expenses = [...shown.expenses, ...(diff?.removedExpenses ?? []).map((e) => ({ ...e, removed: true }))];
@@ -284,20 +282,22 @@ function Numbers({ shown, diff, onEnvelope }: { shown: Breakdown; diff: Breakdow
       {expenses.length > 0 && (
         <Card title="Έξοδα">
           <ul className="list">
-            {expenses.map((e) => {
+            {expenses.map((e, i) => {
               const removed = 'removed' in e;
+              const name = e.description || (removed ? 'Έξοδο' : `Έξοδο ${i + 1}`);
               const was = diff?.expenses.get(e.key);
               return (
                 <li className="list-row" key={e.key}>
                   <span>
-                    {removed ? <s>{e.description}</s> : e.description}
+                    {removed ? <s>{name}</s> : <span>{name}</span>}
                     {was !== undefined && was.description !== e.description && (
                       <>
                         {' '}
                         <s className="history-meta">{was.description}</s>
                       </>
                     )}
-                    <span className="history-meta"> · {e.author}</span>{' '}
+                    {' · '}
+                    <span className="history-meta">{e.author}</span>{' '}
                     {removed ? <Changed text="Αφαιρέθηκε" /> : diff?.addedExpenses.has(e.key) ? <Changed text="Νέο" /> : was !== undefined && <Changed />}
                   </span>
                   <span>
@@ -329,9 +329,6 @@ function Numbers({ shown, diff, onEnvelope }: { shown: Breakdown; diff: Breakdow
           </div>
         ))}
       </Card>
-      <button type="button" className="btn btn-primary" onClick={onEnvelope}>
-        Φάκελος
-      </button>
     </>
   );
 }

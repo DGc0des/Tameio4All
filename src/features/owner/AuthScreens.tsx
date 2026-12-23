@@ -57,20 +57,28 @@ export function LoginScreen({ api, session, navigate, invited, onSignedIn, onExi
         {phone && <AnonymousWarning confirmed={confirmed} onChange={setConfirmed} />}
         <Card>
           <form className="form" onSubmit={submit} noValidate>
-            <input className="text-field" aria-label="Email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
-            <input className="text-field" aria-label="Κωδικός" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+            <label className="labeled">
+              Email
+              <input className="text-field" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+            </label>
+            <label className="labeled">
+              Κωδικός
+              <input className="text-field" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+            </label>
             <button type="submit" className="btn btn-primary" disabled={action.busy || (phone && !confirmed)}>
               Σύνδεση
             </button>
             <ErrorText state={action.state} />
           </form>
         </Card>
-        <button type="button" className="link" onClick={() => navigate({ name: 'signup' })}>
-          Νέος λογαριασμός
-        </button>{' '}
-        <button type="button" className="link" onClick={() => navigate({ name: 'forgot' })}>
-          Ξέχασα τον κωδικό
-        </button>
+        <div className="links">
+          <button type="button" className="link" onClick={() => navigate({ name: 'signup' })}>
+            Νέος λογαριασμός
+          </button>
+          <button type="button" className="link" onClick={() => navigate({ name: 'forgot' })}>
+            Ξέχασα τον κωδικό
+          </button>
+        </div>
       </main>
     </div>
   );
@@ -112,9 +120,18 @@ export function SignupScreen({ api, session, navigate, invited, redirectBase }: 
             {phone && <AnonymousWarning confirmed={confirmed} onChange={setConfirmed} />}
             <Card>
               <form className="form" onSubmit={submit} noValidate>
-                <input className="text-field" aria-label="Email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
-                <input className="text-field" aria-label="Κωδικός" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} />
-                <input className="text-field" aria-label="Επανάληψη κωδικού" type="password" autoComplete="new-password" value={repeat} onChange={(e) => setRepeat(e.target.value)} />
+                <label className="labeled">
+                  Email
+                  <input className="text-field" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+                </label>
+                <label className="labeled">
+                  Κωδικός
+                  <input className="text-field" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+                </label>
+                <label className="labeled">
+                  Επανάληψη κωδικού
+                  <input className="text-field" type="password" autoComplete="new-password" value={repeat} onChange={(e) => setRepeat(e.target.value)} />
+                </label>
                 <button type="submit" className="btn btn-primary" disabled={action.busy || (phone && !confirmed)}>
                   Δημιουργία λογαριασμού
                 </button>
@@ -149,7 +166,10 @@ export function ForgotScreen({ api, navigate, redirectBase }: Omit<AuthProps, 's
             <p className="form-ok">Αν υπάρχει λογαριασμός με αυτό το email, στάλθηκε σύνδεσμος. Άνοιξέ τον σε αυτή τη συσκευή.</p>
           ) : (
             <form className="form" onSubmit={submit} noValidate>
-              <input className="text-field" aria-label="Email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+              <label className="labeled">
+                Email
+                <input className="text-field" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+              </label>
               <button type="submit" className="btn btn-primary" disabled={action.busy}>
                 Αποστολή συνδέσμου
               </button>
@@ -181,8 +201,14 @@ export function ResetScreen({ api, onDone }: { api: OwnerApi; onDone: () => void
       <main className="page">
         <Card>
           <form className="form" onSubmit={submit} noValidate>
-            <input className="text-field" aria-label="Νέος κωδικός" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} />
-            <input className="text-field" aria-label="Επανάληψη κωδικού" type="password" autoComplete="new-password" value={repeat} onChange={(e) => setRepeat(e.target.value)} />
+            <label className="labeled">
+              Νέος κωδικός
+              <input className="text-field" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+            </label>
+            <label className="labeled">
+              Επανάληψη κωδικού
+              <input className="text-field" type="password" autoComplete="new-password" value={repeat} onChange={(e) => setRepeat(e.target.value)} />
+            </label>
             <button type="submit" className="btn btn-primary" disabled={action.busy}>
               Αποθήκευση
             </button>

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import type { ShopTab } from '../../app/router';
 import type { KeyValueStore } from '../../data/local/storage';
 import type { OwnerApi } from '../../data/remote/ownerApi';
@@ -68,6 +68,12 @@ export function ShopLayout({ api, shopId, tab, date, closingNo, navigate, store,
   useEffect(() => {
     if (role !== null && !tabAllowed) navigate({ name: 'shop', shopId, tab: landingTab(role) }, { replace: true });
   }, [role, tabAllowed, navigate, shopId]);
+
+  // On the narrowest phones the tab strip scrolls: the open tab is always in view.
+  const tabsRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    tabsRef.current?.querySelector('[aria-current]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }, [tab, role]);
 
   useEffect(() => {
     let cancelled = false;
@@ -144,7 +150,10 @@ export function ShopLayout({ api, shopId, tab, date, closingNo, navigate, store,
       {renaming && (
         <Card>
           <form className="form" onSubmit={saveName} noValidate>
-            <input className="text-field" aria-label="Νέο όνομα καταστήματος" value={draftName} onChange={(e) => setDraftName(e.target.value)} />
+            <label className="labeled">
+              Νέο όνομα καταστήματος
+              <input className="text-field" value={draftName} onChange={(e) => setDraftName(e.target.value)} />
+            </label>
             <div className="sheet-actions">
               <button type="button" className="btn btn-text" onClick={() => setRenaming(false)}>
                 Άκυρο
@@ -157,7 +166,7 @@ export function ShopLayout({ api, shopId, tab, date, closingNo, navigate, store,
           </form>
         </Card>
       )}
-      <nav className="tabs" aria-label="Ενότητες καταστήματος">
+      <nav className="tabs" aria-label="Ενότητες καταστήματος" ref={tabsRef}>
         {TABS.filter((t) => allowedTabs(load.role).includes(t.tab)).map((t) => (
           <button key={t.tab} type="button" aria-current={t.tab === tab ? 'page' : undefined} onClick={() => guard.leave(() => navigate({ name: 'shop', shopId, tab: t.tab }))}>
             {t.label}

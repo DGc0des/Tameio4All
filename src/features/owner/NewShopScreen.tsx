@@ -47,8 +47,8 @@ export function NewShopScreen({ api, navigate }: { api: OwnerApi; navigate: Owne
           <Card title="Κανάλια πληρωμής">
             <p className="notice-soft">Κάρτες, πλατφόρμες delivery, κέρματα εκτός ταμείου. Αλλάζουν αργότερα από τις Ρυθμίσεις.</p>
             {channels.map((c, i) => (
-              <div className="row" key={i}>
-                <input className="field text" aria-label={`Όνομα καναλιού ${i + 1}`} value={c.label} onChange={(e) => setChannel(i, { label: e.target.value })} />
+              <div className="row name-row" key={i}>
+                <input className="field text" aria-label={`Όνομα καναλιού ${i + 1}`} placeholder="Όνομα καναλιού" value={c.label} onChange={(e) => setChannel(i, { label: e.target.value })} />
                 <select className="select" aria-label={`Είδος καναλιού ${i + 1}`} value={c.type} onChange={(e) => setChannel(i, { type: e.target.value as ChannelType })}>
                   {CHANNEL_TYPES.map((t) => (
                     <option key={t} value={t}>

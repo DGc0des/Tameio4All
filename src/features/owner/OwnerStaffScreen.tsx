@@ -121,7 +121,7 @@ function StaffEditor({ api, person, now, role, onChanged }: { api: OwnerApi; per
       )}
       {mode === 'rename' && (
         <form className="row" onSubmit={saveName} noValidate>
-          <input className="field text" aria-label={`Νέο όνομα ${person.name}`} value={text} onChange={(e) => setText(e.target.value)} />
+          <input className="field text" aria-label={`Νέο όνομα ${person.name}`} placeholder="Όνομα" value={text} onChange={(e) => setText(e.target.value)} />
           <button type="submit" className="btn btn-primary" aria-label="Αποθήκευση ονόματος" disabled={action.busy}>
             OK
           </button>
@@ -133,7 +133,7 @@ function StaffEditor({ api, person, now, role, onChanged }: { api: OwnerApi; per
       {mode === 'pin' && (
         <>
           <form className="row" onSubmit={savePin} noValidate>
-            <input className="field" aria-label={`Νέο PIN ${person.name}`} type="password" inputMode="numeric" autoComplete="off" maxLength={PIN_LENGTH} value={text} onChange={(e) => setText(e.target.value)} />
+            <input className="field" aria-label={`Νέο PIN ${person.name}`} placeholder="Νέο PIN" type="password" inputMode="numeric" autoComplete="off" maxLength={PIN_LENGTH} value={text} onChange={(e) => setText(e.target.value)} />
             <button type="submit" className="btn btn-primary" aria-label="Αποθήκευση PIN" disabled={action.busy}>
               OK
             </button>

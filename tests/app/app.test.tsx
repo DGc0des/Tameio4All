@@ -357,7 +357,7 @@ describe('navigation', () => {
     await start();
     expect(screen.getByRole('heading', { name: 'Κλείσιμο ταμείου' })).toBeTruthy();
     fireEvent.click(button('Μενού'));
-    expect(screen.queryByRole('menuitem', { name: 'Προσωπικό' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Προσωπικό' })).toBeNull();
   });
 
   it('a store link #/join/<key> opens the phone area, joins once and clears the hash to #/', async () => {
@@ -410,7 +410,7 @@ describe('navigation', () => {
     fireEvent.click(button('Καταχώρηση'));
     expect((screen.getByLabelText('ΚΕΡΜΑΤΑ') as HTMLInputElement).value).toBe('150');
     fireEvent.click(button('Μενού'));
-    expect(screen.queryByRole('menuitem', { name: 'Αποβάρα' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Αποβάρα' })).toBeNull();
   });
 
   it('closes an open sheet when leaving the register via the URL', async () => {
@@ -430,7 +430,7 @@ describe('owner area', () => {
     await start();
     type('100€', '500');
     fireEvent.click(screen.getByRole('button', { name: 'Μενού' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Διαχείριση καταστήματος' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Διαχείριση καταστήματος' }));
     expect(await screen.findByText('owner:shops:none')).toBeTruthy();
     expect(window.location.hash).toBe('#/owner');
     go('#/');

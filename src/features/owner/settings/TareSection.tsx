@@ -24,7 +24,7 @@ function TareRow({ item, index, dispatch, onInvalid }: { item: TareItem; index: 
   }, [item.tareGrams]);
 
   return (
-    <div className="row">
+    <div className="row name-row">
       <input
         className="field text"
         aria-label={`Προϊόν αποβάρας ${index + 1}`}

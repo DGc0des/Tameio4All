@@ -10,9 +10,9 @@ describe('HeaderMenu', () => {
     const onTheme = vi.fn();
     render(<HeaderMenu themePref="system" onOwner={vi.fn()} onTheme={onTheme} />);
     fireEvent.click(screen.getByRole('button', { name: 'Μενού' }));
-    expect(screen.queryByRole('menuitem', { name: 'Αποβάρα' })).toBeNull();
-    expect(screen.queryByRole('menuitem', { name: 'Προσωπικό' })).toBeNull();
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Θέμα: Αυτόματο' }));
+    expect(screen.queryByRole('button', { name: 'Αποβάρα' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Προσωπικό' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Θέμα: Αυτόματο' }));
     expect(onTheme).toHaveBeenCalled();
   });
 });
@@ -21,25 +21,25 @@ describe('HeaderMenu closing', () => {
   it('closes on Escape key', () => {
     render(<HeaderMenu themePref="system" onOwner={vi.fn()} onTheme={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: 'Μενού' }));
-    expect(screen.getByRole('menu')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Διαχείριση καταστήματος' })).toBeTruthy();
     fireEvent.keyDown(window, { key: 'Escape' });
-    expect(screen.queryByRole('menu')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Διαχείριση καταστήματος' })).toBeNull();
   });
 
   it('closes on pointerdown outside the menu', () => {
     render(<HeaderMenu themePref="system" onOwner={vi.fn()} onTheme={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: 'Μενού' }));
-    expect(screen.getByRole('menu')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Διαχείριση καταστήματος' })).toBeTruthy();
     fireEvent.pointerDown(document.body);
-    expect(screen.queryByRole('menu')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Διαχείριση καταστήματος' })).toBeNull();
   });
 
   it('runs a menu item and closes', () => {
     const onOwner = vi.fn();
     render(<HeaderMenu themePref="system" onOwner={onOwner} onTheme={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: 'Μενού' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Διαχείριση καταστήματος' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Διαχείριση καταστήματος' }));
     expect(onOwner).toHaveBeenCalled();
-    expect(screen.queryByRole('menu')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Διαχείριση καταστήματος' })).toBeNull();
   });
 });

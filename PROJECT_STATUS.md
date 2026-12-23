@@ -372,6 +372,13 @@ All fixed on `stage-7-hardening` unless the status says otherwise.
 | L123 | (second scan) The owner area opened offline with an expired token showed the login | «Δεν υπάρχει σύνδεση» with a retry | fixed |
 | L124 | (second scan) A waiting invite was not opened after signing in from a shop address | It resumes from there too | fixed |
 | L125 | (second scan) The owner login had no way back to the register (installed app: no browser buttons) | «← Ταμείο» | fixed |
+| H28 | (browser audit) On a phone the «Συσκευές» tab, the «−» of the formula builder and the channel names in «Ρυθμίσεις» were cut off or unreadable; the shops in the invite form were broken over lines | Phone layout for the tabs, the formula rows and the name rows; checked at 360 and 320 px | fixed |
+| M59 | (browser audit) Login, signup, reset, PIN and delete-account boxes had no visible label | Visible labels | fixed |
+| M60 | (browser audit) Tab left every open sheet, and the page behind it scrolled | The page is `inert` and does not scroll while a sheet is open (`ui/Sheet.tsx`) | fixed |
+| M61 | (browser audit) Text over the background glows was below 4.5:1 in both themes | New color tokens (`theme.css`) | fixed |
+| M62 | (browser audit) A large amount ran under «Φάκελος»; a colleague's name tag squeezed the expense description away; history rows ran into their amounts | Wrapping bar, tag on the box's edge, gaps | fixed |
+| L126 | (browser audit) Smaller ones: role badge, link spacing, selected version, open/close arrow, toast width, menu roles, missing name of an expense without description | | fixed |
+| L127 | Known vulnerabilities in development packages (vitest, parse5, source-map-js; none in what ships) | `npm audit fix` | fixed |
 | L115 | A server 502/503/504/429 stopped the live register until «Δοκίμασε ξανά» | Mapped to `network` (retried) | fixed |
 | L116 | `order` of an expense line was any JSON number (100 000 digits in every snapshot) | At most 32 characters | fixed |
 | L117 | The email of a removed member or a withdrawn invite was kept for good | Cleared on removal | fixed |

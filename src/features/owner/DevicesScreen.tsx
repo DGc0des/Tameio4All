@@ -45,7 +45,7 @@ function DeviceEditor({ api, device, onChanged }: { api: OwnerApi; device: Devic
       <div className="row">
         <span className="row-label">
           <b>{title}</b>
-          <span className="row-hint">
+          <span className="row-hint below">
             {device.lastSeenAt === null
               ? 'Δεν χρησιμοποιήθηκε ακόμα'
               : `Τελευταία χρήση ${formatDate(device.lastSeenAt)}${device.lastStaffName === null ? '' : ` · ${device.lastStaffName}`}`}
@@ -54,7 +54,7 @@ function DeviceEditor({ api, device, onChanged }: { api: OwnerApi; device: Devic
       </div>
       {renaming ? (
         <form className="row" onSubmit={saveName} noValidate>
-          <input className="field text" aria-label="Νέο όνομα συσκευής" value={text} onChange={(e) => setText(e.target.value)} />
+          <input className="field text" aria-label="Νέο όνομα συσκευής" placeholder="Όνομα συσκευής" value={text} onChange={(e) => setText(e.target.value)} />
           <button type="submit" className="btn btn-primary" aria-label="Αποθήκευση ονόματος" disabled={action.busy}>
             OK
           </button>

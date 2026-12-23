@@ -19,7 +19,7 @@ export function OwnerHeader({
   return (
     <header className="top">
       {onBack ? (
-        <button type="button" className="icon-btn" aria-label={backLabel ? undefined : 'Πίσω'} onClick={onBack}>
+        <button type="button" className={backLabel ? 'link' : 'icon-btn'} aria-label={backLabel ? undefined : 'Πίσω'} onClick={onBack}>
           {backLabel ?? '←'}
         </button>
       ) : (

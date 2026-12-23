@@ -7,7 +7,7 @@ export function ChannelsSection({ config, dispatch, errors }: SectionProps) {
   return (
     <Card title="Κανάλια">
       {config.channels.map((c) => (
-        <div className="row" key={c.id}>
+        <div className="row name-row" key={c.id}>
           <input className="field text" aria-label={`Όνομα καναλιού ${c.label}`} value={c.label} onChange={(e) => dispatch({ type: 'renameChannel', id: c.id, label: e.target.value })} />
           <select className="select" aria-label={`Είδος ${c.label}`} value={c.type} onChange={(e) => dispatch({ type: 'setChannelType', id: c.id, channelType: e.target.value as ChannelType })}>
             {CHANNEL_TYPES.map((t) => (

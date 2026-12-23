@@ -229,7 +229,7 @@ export function MembersCard({ api, shopId, shopName, redirectBase }: Props) {
       {load.status === 'ready' && (
         <ul className="list">
           {load.members.map((m) => (
-            <li key={m.id}>
+            <li className="member" key={m.id}>
               <strong>{m.displayName}</strong>
               {m.email !== null && <span> {m.email}</span>}
               <span> · {ROLE_LABEL[m.role]} · </span>
@@ -270,11 +270,11 @@ export function MembersCard({ api, shopId, shopName, redirectBase }: Props) {
           void submit();
         }}
       >
-        <label>
+        <label className="labeled">
           Όνομα
           <input className="text-field" value={name} autoComplete="off" onChange={(e) => setName(e.target.value)} />
         </label>
-        <label>
+        <label className="labeled">
           Email
           <input className="text-field" inputMode="email" value={email} autoComplete="off" onChange={(e) => setEmail(e.target.value)} />
         </label>
@@ -286,7 +286,7 @@ export function MembersCard({ api, shopId, shopName, redirectBase }: Props) {
             </label>
           ))}
         </div>
-        <div role="group" aria-label="Καταστήματα">
+        <div className="choices" role="group" aria-label="Καταστήματα">
           {ownedShops.map((s) => (
             <label key={s.id} className="choice">
               <input type="checkbox" checked={picked.includes(s.id)} onChange={() => toggle(s.id)} />

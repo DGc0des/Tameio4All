@@ -37,10 +37,9 @@ export function HeaderMenu({ themePref, onTheme, onOwner }: Props) {
         ⋯
       </button>
       {open && (
-        <div className="menu" role="menu">
+        <div className="menu">
           <button
             type="button"
-            role="menuitem"
             onClick={() => {
               setOpen(false);
               onOwner();
@@ -48,7 +47,7 @@ export function HeaderMenu({ themePref, onTheme, onOwner }: Props) {
           >
             Διαχείριση καταστήματος
           </button>
-          <button type="button" role="menuitem" onClick={onTheme}>
+          <button type="button" onClick={onTheme}>
             Θέμα: {THEME_LABELS[themePref]}
           </button>
         </div>

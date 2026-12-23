@@ -104,16 +104,18 @@ export function SignInScreen({ api, shopName, offline, onSignedIn, onServerError
                   </button>
                 ))}
               </div>
-              <input
-                className="text-field"
-                aria-label="PIN"
-                type="password"
-                inputMode="numeric"
-                autoComplete="off"
-                maxLength={PIN_LENGTH}
-                value={pin}
-                onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, PIN_LENGTH))}
-              />
+              <label className="labeled">
+                PIN
+                <input
+                  className="text-field"
+                  type="password"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  maxLength={PIN_LENGTH}
+                  value={pin}
+                  onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, PIN_LENGTH))}
+                />
+              </label>
               <button type="submit" className="btn btn-primary" disabled={busy || staffId === null || pin.length !== PIN_LENGTH}>
                 Είσοδος
               </button>

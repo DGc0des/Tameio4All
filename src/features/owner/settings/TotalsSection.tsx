@@ -11,7 +11,7 @@ function TotalEditor({ total, config, dispatch }: Omit<SectionProps, 'errors'> &
 
   return (
     <fieldset className="card" aria-label={total.label}>
-      <div className="row">
+      <div className="row name-row">
         <input className="field text" aria-label={`Όνομα συνόλου ${total.label}`} value={total.label} onChange={(e) => dispatch({ type: 'renameTotal', id: total.id, label: e.target.value })} />
         <button type="button" className="icon-btn" aria-label={`Πάνω ${total.label}`} onClick={() => dispatch({ type: 'moveTotal', id: total.id, delta: -1 })}>
           ↑
