@@ -188,6 +188,7 @@ fieldset.card { min-width: 0; }
 
 .toast { position: fixed; left: 50%; bottom: 120px; z-index: 20; transform: translateX(-50%); padding: 10px 16px; border-radius: 14px; color: var(--ink); font-size: 14px; box-shadow: 0 12px 32px var(--shadow); }
 .notice { margin: 8px 12px 0; padding: 10px 12px; border-radius: 12px; background: var(--danger-soft); color: var(--danger); font-size: 13px; }
+.update-notice { display: flex; align-items: center; justify-content: space-between; gap: 8px; background: var(--accent-soft); color: var(--ink); }
 .notice-soft { margin: 8px 0; font-size: 13px; color: var(--muted); }
 
 @media (prefers-reduced-motion: no-preference) {

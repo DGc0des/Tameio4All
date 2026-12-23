@@ -4,6 +4,8 @@ import { pickStore, type AppStore } from '../data/local/storage';
 import type { DeviceApi } from '../data/remote/deviceApi';
 import type { OwnerAppProps } from '../features/owner/OwnerApp';
 import { PhoneApp, type PhoneAppProps } from '../features/phone/PhoneApp';
+import type { AppUpdates } from '../pwa/register';
+import { UpdateNotice } from '../pwa/UpdateNotice';
 import { shareCard, type ShareFn } from '../features/register/share';
 import { parseAuthRedirect } from './authRedirect';
 import { ErrorBoundary } from './ErrorBoundary';
@@ -28,12 +30,14 @@ interface AppProps {
   share?: ShareFn;
   /** Tests pass a stub; the real area is lazy-loaded. */
   ownerArea?: OwnerArea;
+  /** The service worker's «νέα έκδοση» signal; null outside a production build. */
+  updates?: AppUpdates | null;
 }
 
 const systemNow = (): Date => new Date();
 const loadingText = <p className="notice-soft">Φόρτωση…</p>;
 
-export function App({ appStore, deviceApi, now = systemNow, newId = randomId, share = shareCard, ownerArea: OwnerAreaComponent = LazyOwnerEntry }: AppProps) {
+export function App({ appStore, deviceApi, now = systemNow, newId = randomId, share = shareCard, ownerArea: OwnerAreaComponent = LazyOwnerEntry, updates = null }: AppProps) {
   const [{ store, persistent }] = useState(() => appStore ?? pickStore());
   const [hash, setHash] = useHash();
   const [redirect, setRedirect] = useState(() => parseAuthRedirect(window.location.search));
@@ -71,6 +75,7 @@ export function App({ appStore, deviceApi, now = systemNow, newId = randomId, sh
 
   return (
     <ErrorBoundary>
+      <UpdateNotice updates={updates} />
       {!persistent && (
         <p className="notice" role="alert">
           Η αποθήκευση στη συσκευή δεν είναι διαθέσιμη — τα στοιχεία χάνονται αν κλείσει η σελίδα.
