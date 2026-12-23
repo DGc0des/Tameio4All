@@ -144,4 +144,6 @@ a transaction shares one `now()`), and account deletion showing `Διαγραμ�
 `210` audit fixes (`20261224000001_audit_fixes`): the business date never goes back (a second day-change edit, repeated
 edits, both clock changes minute by minute), `bad_day_change_time`, the newest 1000 suggestion lines, the bounded `order`
 of an expense line, a new PIN ending the cashier's session, `owner_rotate_join_key` with the old and new key, the email
-forgotten on removal, grants. **Run locally only (2026-12-24); not applied or run on dev.**
+forgotten on removal, grants. **Runs locally
+and in CI.** The migration was applied to dev on 2026-12-24 (`audit_fixes`, 20261223230637 UTC; function bodies equal to the
+file). A shortened version of this file passed there (T1, T2, T4, T7, T8, T9); T3, T5, T6 and T10 ran locally only.

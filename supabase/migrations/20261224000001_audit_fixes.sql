@@ -235,5 +235,7 @@ begin
 end $$;
 update public.shop_members set email = null where removed_at is not null and email is not null;
 
--- 9. The access-link lookups by person (my_shops, shop_role, deleting an auth user) had no index (L114).
+-- 9. Lookups without an index: a person's access links (my_shops, shop_role, deleting an auth user; L114) and the
+--    devices a cashier used last (erasing or deleting staff).
 create index shop_members_user_idx on public.shop_members (user_id) where user_id is not null;
+create index devices_last_staff_idx on public.devices (last_staff_id) where last_staff_id is not null;
