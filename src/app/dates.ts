@@ -149,3 +149,25 @@ export function formatWeekRangeEl(monday: string): string {
   if (a[1] !== b[1]) return `${formatDayMonthLongEl(monday)} – ${formatDayMonthLongEl(sunday)} ${b[0]}`;
   return `${a[2]} – ${formatDayMonthLongEl(sunday)} ${b[0]}`;
 }
+
+const MONTHS_EL = [
+  'Ιανουάριος', 'Φεβρουάριος', 'Μάρτιος', 'Απρίλιος', 'Μάιος', 'Ιούνιος',
+  'Ιούλιος', 'Αύγουστος', 'Σεπτέμβριος', 'Οκτώβριος', 'Νοέμβριος', 'Δεκέμβριος',
+];
+
+/** The first day of the month `n` months after the date's month: ("2026-11-17", -1) → "2026-10-01". Unknown input is returned unchanged. */
+export function monthStartIso(iso: string, n = 0): string {
+  const p = parts(iso);
+  return p === null ? iso : isoOf(utcDate(p[0], p[1] + n, 1));
+}
+
+/** The last day of the date's month: "2026-02-10" → "2026-02-28". Unknown input is returned unchanged. */
+export function monthEndIso(iso: string): string {
+  return isIsoDate(iso) ? addDaysIso(monthStartIso(iso, 1), -1) : iso;
+}
+
+/** "2026-11-09" → "Νοέμβριος 2026". Unknown input is returned unchanged. */
+export function formatMonthEl(iso: string): string {
+  const p = parts(iso);
+  return p === null ? iso : `${MONTHS_EL[p[1] - 1] ?? ''} ${p[0]}`;
+}

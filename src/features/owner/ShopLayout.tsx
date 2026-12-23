@@ -215,7 +215,7 @@ function TabBody({ tab, date, closingNo, api, shopId, shopName, navigate, store,
       // Not keyed by the closing: switching closings of one day keeps the loaded day.
       <DayScreen key={shopId + date} api={api} shopId={shopId} date={date} closingNo={closingNo} navigate={navigate} now={now} canCorrect={can(role, 'correct')} />
     ) : (
-      <HistoryScreen key={shopId} api={api} shopId={shopId} navigate={navigate} initialRange={historyRange} onRangeLoaded={onHistoryRange} />
+      <HistoryScreen key={shopId} api={api} shopId={shopId} shopName={shopName} navigate={navigate} initialRange={historyRange} onRangeLoaded={onHistoryRange} />
     );
   }
   if (tab === 'settings') {

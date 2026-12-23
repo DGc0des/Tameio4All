@@ -5,6 +5,7 @@ import { formatEuro } from '../../../core/money';
 import type { OwnerApi } from '../../../data/remote/ownerApi';
 import { ownerErrorMessage } from '../model/messages';
 import type { OwnerNavigate } from '../OwnerUi';
+import { MonthSheet } from './MonthSheet';
 import { missingClosings, summarizeDay, summarizeOpen, weekCells, type DaySummary, type Summary, type WeekCell } from './model';
 import type { HistoryList } from './types';
 
@@ -24,6 +25,8 @@ export interface HistoryRange {
 export interface HistoryScreenProps {
   api: OwnerApi;
   shopId: string;
+  /** Names the month's files. */
+  shopName?: string;
   navigate: OwnerNavigate;
   /** The week to open (its Monday is `from`; read once, at mount); without it the server's default applies and the week of its `today` is shown. */
   initialRange?: HistoryRange | null;
@@ -31,7 +34,7 @@ export interface HistoryScreenProps {
   onRangeLoaded?: (from: string, to: string) => void;
 }
 
-export function HistoryScreen({ api, shopId, navigate, initialRange = null, onRangeLoaded }: HistoryScreenProps) {
+export function HistoryScreen({ api, shopId, shopName = '', navigate, initialRange = null, onRangeLoaded }: HistoryScreenProps) {
   /** Only the mount-time value counts: later changes of the prop must not refetch or move the week. */
   const initial = useRef(initialRange);
   const reportRange = useRef(onRangeLoaded);
@@ -41,6 +44,8 @@ export function HistoryScreen({ api, shopId, navigate, initialRange = null, onRa
   /** The shop's today from the last successful answer; every «this week» / «yesterday» comes from it. */
   const [today, setToday] = useState<string | null>(null);
   const [load, setLoad] = useState<Load>({ status: 'loading', previous: null });
+  const [monthOpen, setMonthOpen] = useState(false);
+  const closeMonth = useCallback(() => setMonthOpen(false), []);
   /** The newest request; an older response is dropped. */
   const latest = useRef(0);
   /** What «Ξανά» repeats: a Monday, or null for the server default. */
@@ -95,8 +100,15 @@ export function HistoryScreen({ api, shopId, navigate, initialRange = null, onRa
             <button type="button" className="pill" aria-label="Επόμενη εβδομάδα" disabled={thisMonday === null || shown >= thisMonday} onClick={() => fetchWeek(addDaysIso(shown, 7))}>
               →
             </button>
+            <button type="button" className="pill" disabled={today === null} onClick={() => setMonthOpen(true)}>
+              Μήνας
+            </button>
           </span>
         </div>
+      )}
+      {monthOpen && shown !== null && today !== null && (
+        /* The current week opens today's month; an older one the month of its Monday. */
+        <MonthSheet api={api} shopId={shopId} shopName={shopName} initialDay={onCurrentWeek ? today : shown} today={today} onClose={closeMonth} />
       )}
       {load.status === 'loading' && <p className="notice-soft">Φόρτωση…</p>}
       {load.status === 'error' && (
