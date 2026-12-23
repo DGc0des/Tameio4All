@@ -75,6 +75,19 @@ const noLiveWrites = (api: OwnerApi) => {
 };
 
 describe('CorrectionEditor', () => {
+  it('takes no typing while the save is under way: it would be lost when the editor closes', async () => {
+    let answer: (r: Result<{ closingId: string; repeat: boolean }>) => void = () => {};
+    setup({ saveClosing: vi.fn(() => new Promise<Result<{ closingId: string; repeat: boolean }>>((r) => { answer = r; })) });
+    await startCorrection();
+    type('100€', '4');
+    expect(box('50€').matches(':disabled')).toBe(false);
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(box('50€').matches(':disabled')).toBe(true));
+    answer({ ok: false, error: { code: 'network' } });
+    await waitFor(() => expect(box('50€').matches(':disabled')).toBe(false));
+    expect(box('100€').value).toBe('4');
+  });
+
   it('prefills the boxes and expense lines from the current version and hides the versions list', async () => {
     const { api } = setup();
     await startCorrection();

@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { newShopConfig } from '../../src/core/config';
-import { createOwnerApi } from '../../src/data/remote/owner';
+import { createOwnerApi, FORGET_SESSION_MS } from '../../src/data/remote/owner';
 
 type Reply = { data: unknown; error: unknown };
 
@@ -152,6 +152,20 @@ describe('createOwnerApi', () => {
     const fine = fake(none);
     await fine.api.signOut();
     expect(fine.calls).toEqual([['signOut', { scope: 'local' }]]);
+  });
+
+  it('signOut() without a connection removes the stored session before auth-js gives up', async () => {
+    vi.useFakeTimers();
+    try {
+      const slow = fake({ data: null, error: null }, undefined, { signOut: () => new Promise((r) => setTimeout(() => r({ error: refreshFailed }), 25_000)) });
+      const done = slow.api.signOut();
+      await vi.advanceTimersByTimeAsync(FORGET_SESSION_MS);
+      expect(slow.calls).toEqual([['forgetSession']]);
+      await vi.advanceTimersByTimeAsync(25_000);
+      await done;
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('onAuthChange ignores an empty INITIAL_SESSION (a failed lookup says the same)', () => {

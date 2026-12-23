@@ -34,7 +34,7 @@ Node 22.12+ or 24+.
 ## Docs map (project root)
 - `CLAUDE.md` — the authoritative architecture + invariants (very detailed; read the relevant section)
 - `PROJECT_STATUS.md` — stages, findings with C/H/M/L/LG IDs, tests, **Not verified**
-- `WORK_LOG_2026-11-1{1,4}.md`, `WORK_LOG_2026-12-24.md`, `SECURITY_FINDINGS_2026-11-14.md`, `LEGAL_FINDINGS_2026-11-14.md`
+- `WORK_LOG_2026-11-1{1,4}.md`, `WORK_LOG_2026-12-24.md`, `REPORT_2026-12-24.md`, `SECURITY_FINDINGS_2026-11-14.md`, `LEGAL_FINDINGS_2026-11-14.md`
 
 ## Conventions
 - Components never parse/add money; text → cents only via `deriveClosing`/core, display via `formatEuro`

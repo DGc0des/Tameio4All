@@ -61,17 +61,24 @@ const toInfo = (s: Session | null): SessionInfo | null =>
 /** en-CA formats as YYYY-MM-DD. */
 const ATHENS_DATE = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Athens' });
 
+/** How long a sign-out waits for auth-js before the stored session is removed anyway. */
+export const FORGET_SESSION_MS = 3000;
+
 /**
  * The one path for owner reads and writes. `forgetSession` removes the stored session: auth-js keeps it when it cannot
  * refresh an expired token (no connection), and the person would be signed in again later.
  */
 export function createOwnerApi(client: SupabaseClient, forgetSession: () => void): OwnerApi {
   const signOut = async () => {
+    // Without a connection auth-js tries for ~25 s first; someone who closes the app meanwhile must still be signed out.
+    const timer = setTimeout(forgetSession, FORGET_SESSION_MS);
     try {
       const { error } = await client.auth.signOut({ scope: 'local' });
       if (error) forgetSession();
     } catch {
       forgetSession();
+    } finally {
+      clearTimeout(timer);
     }
   };
   return {

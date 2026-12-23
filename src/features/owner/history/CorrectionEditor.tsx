@@ -144,21 +144,24 @@ export function CorrectionEditor({ api, shopId, base, expectedCurrentId, closing
 
   return (
     <>
-      <LiveClosingView
-        config={config}
-        draft={draft}
-        derived={derived}
-        viewMode={viewMode}
-        onViewMode={setViewMode}
-        presence={NO_PRESENCE}
-        edit={edit}
-        flush={noop}
-        focus={noop}
-        author={OWNER_AUTHOR}
-        newId={newId}
-        now={now}
-        history={NO_HISTORY}
-      />
+      {/* What is typed while the save is under way would not be in it, and the editor closes afterwards. */}
+      <fieldset disabled={busy} style={{ display: 'contents' }}>
+        <LiveClosingView
+          config={config}
+          draft={draft}
+          derived={derived}
+          viewMode={viewMode}
+          onViewMode={setViewMode}
+          presence={NO_PRESENCE}
+          edit={edit}
+          flush={noop}
+          focus={noop}
+          author={OWNER_AUTHOR}
+          newId={newId}
+          now={now}
+          history={NO_HISTORY}
+        />
+      </fieldset>
       {blocked !== null && <p className="notice-soft">{blocked}</p>}
       {error !== null && (
         <p className="form-error" role="alert">

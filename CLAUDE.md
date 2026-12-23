@@ -694,7 +694,8 @@ Branch `stage-7-hardening`. What was found and fixed is in `PROJECT_STATUS.md` (
   have, which on weak Wi-Fi is a blank screen. Other origins and non-GET requests are never touched. A new version waits and
   `UpdateNotice` offers it; it takes over by itself only once every tab was closed. So after a deploy an open or reopened phone
   can run the old build for a while: **every migration must keep the previous client working.** Registered only in
-  production builds (`src/pwa/register.ts`, `AppUpdates`).
+  production builds (`src/pwa/register.ts`, `AppUpdates`). The build version also covers `vercel.json`: a stored page keeps the headers it was stored with. Any
+  «reload to fix it» button must call `updates.apply()`, never a plain reload (that reopens the same build).
 - **Month report** («Μήνας» in «Ιστορικό»): `history/report.ts` (pure) builds it from `owner_list_closings` through
   `summarizeDay`/`evaluateTotals`; `daysCsv`/`expensesCsv` are Excel files with formula-injection guarding. No server code.
 - **Settings.** Publishing always sends `maxExpenses` = `newShopConfig().maxExpenses` (30, the server maximum); there is no

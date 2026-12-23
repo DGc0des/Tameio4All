@@ -74,7 +74,7 @@ export function App({ appStore, deviceApi, now = systemNow, newId = randomId, sh
   };
 
   return (
-    <ErrorBoundary>
+    <ErrorBoundary reload={() => (updates === null ? window.location.reload() : updates.apply())}>
       <UpdateNotice updates={updates} />
       {!persistent && (
         <p className="notice" role="alert">

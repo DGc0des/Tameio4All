@@ -45,6 +45,9 @@ export function OwnerApp(props: OwnerAppProps) {
   return <ConnectedOwnerApp {...props} api={props.api} />;
 }
 
+/** «No connection»: how often the session is asked again. */
+const OFFLINE_RECHECK_MS = 10_000;
+
 /** Where a signed-in person goes next: the invite they opened before signing in, or their shops. */
 function afterSignIn(store: KeyValueStore): OwnerRoute {
   const pending = loadPendingInvite(store);
@@ -58,7 +61,13 @@ function ConnectedOwnerApp({ route, navigate, api, store, now = systemNow, redir
   const exchange = useRef<Promise<Result<void>> | null>(null);
   const autoOpen = useRef(true);
 
-  const refresh = useCallback(async () => setSession(await api.session()), [api]);
+  /** «Couldn't tell» never replaces a session that is known by now. */
+  const settle = useCallback(
+    (s: SessionInfo | null | 'offline') =>
+      setSession((old) => (s === 'offline' && old !== null && typeof old === 'object' ? old : s)),
+    [],
+  );
+  const refresh = useCallback(async () => settle(await api.session()), [api, settle]);
 
   useEffect(() => {
     let cancelled = false;
@@ -83,7 +92,7 @@ function ConnectedOwnerApp({ route, navigate, api, store, now = systemNow, redir
         }
       }
       const s = await api.session();
-      if (!cancelled) setSession(s);
+      if (!cancelled) settle(s);
     })();
     return () => {
       cancelled = true;
@@ -125,13 +134,17 @@ function ConnectedOwnerApp({ route, navigate, api, store, now = systemNow, redir
     if (pending !== null) navigate({ name: 'invite', token: pending }, { replace: true });
   }, [undecided, ownerId, route.name, store, navigate]);
 
-  // «No connection»: ask again when it is back (auth-js also reports the refreshed session through onAuthChange).
+  // «No connection»: ask again when it is back, and regularly: auth-js repeats a failed answer for up to a minute.
   const offline = session === 'offline';
   useEffect(() => {
     if (!offline) return;
     const again = () => void refresh();
     window.addEventListener('online', again);
-    return () => window.removeEventListener('online', again);
+    const timer = window.setInterval(again, OFFLINE_RECHECK_MS);
+    return () => {
+      window.removeEventListener('online', again);
+      window.clearInterval(timer);
+    };
   }, [offline, refresh]);
 
   /** «Σύνδεση με άλλο λογαριασμό»: signs out but stays on the invite route (which then shows the login). */
@@ -179,7 +192,7 @@ function ConnectedOwnerApp({ route, navigate, api, store, now = systemNow, redir
         <OwnerHeader title="Δεν υπάρχει σύνδεση" onBack={onExit} backLabel="← Ταμείο" />
         <main className="page">
           <Card>
-            <p>Η διαχείριση χρειάζεται σύνδεση στο internet. Ο λογαριασμός σου παραμένει συνδεδεμένος σε αυτή τη συσκευή.</p>
+            <p>Η διαχείριση χρειάζεται σύνδεση στο internet. Όταν επανέλθει, ανοίγει μόνη της — μπορεί να πάρει έως ένα λεπτό.</p>
             <button
               type="button"
               className="btn btn-primary"

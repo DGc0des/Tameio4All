@@ -800,6 +800,23 @@ describe('closing number and starting the next closing (stage 5)', () => {
     expect(p.api.startNextClosing).not.toHaveBeenCalled();
   });
 
+  it('a phone whose box disappears with its closing is not shown in the same box of the next one', async () => {
+    const server = fakeServer({ closingsPlanned: 2 });
+    const a = phone(server, MARIA);
+    const b = phone(server, NIKOS);
+    await settle();
+    fireEvent.focus(field(a, '50€'));
+    await settle();
+    expect(tags(b.container)).toHaveLength(1);
+    await act(async () => {
+      await server.submit('token-2', FAKE_CONFIG_ID, '2026-11-07', 1, { schema: 2, counts: {}, channelCents: {}, expenses: [] }, server.revision, 'k');
+      await server.startNextClosing('token-2', '2026-11-07', 1);
+    });
+    await settle();
+    expect(header(b)).toContain('2ο κλείσιμο από 2');
+    expect(tags(b.container)).toEqual([]);
+  });
+
   it('an open coin calculator closes when the next closing starts: its coins belong to the previous one', async () => {
     const server = fakeServer({ closingsPlanned: 2 });
     const p = phone(server, MARIA);

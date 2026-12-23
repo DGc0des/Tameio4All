@@ -203,6 +203,21 @@ describe('owner area without a connection', () => {
     expect(await screen.findByRole('heading', { name: 'Καταστήματα' })).toBeTruthy();
   });
 
+  it('asks again by itself while the connection is missing', async () => {
+    let answer: 'offline' | null = 'offline';
+    const api = fakeApi({ session: vi.fn(() => Promise.resolve(answer)) });
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      start({ name: 'shops' }, api);
+      await screen.findByRole('heading', { name: 'Δεν υπάρχει σύνδεση' });
+      answer = null;
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(await screen.findByRole('heading', { name: 'Σύνδεση' })).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('the login leads back to the register', async () => {
     const onExit = vi.fn();
     start({ name: 'login' }, signedOut(), { onExit });

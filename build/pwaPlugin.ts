@@ -28,8 +28,11 @@ function listFiles(dir: string): string[] {
     .map((e) => relative(dir, join(e.parentPath, e.name)).split(sep).join('/'));
 }
 
-/** After the bundle is written, generates `sw.js` from src/pwa/sw.js: any changed file makes a new version. */
-export function pwaPlugin(swSource: string): Plugin {
+/**
+ * After the bundle is written, generates `sw.js` from src/pwa/sw.js: any changed file makes a new version. So does a change of
+ * the response headers (`headersFile`, vercel.json): the stored page keeps the headers (CSP) it was stored with.
+ */
+export function pwaPlugin(swSource: string, headersFile: string): Plugin {
   return {
     name: 'tameio4all-pwa',
     apply: 'build',
@@ -42,7 +45,7 @@ export function pwaPlugin(swSource: string): Plugin {
         const files = listFiles(dir);
         const urls = shellUrls(files);
         const source = readFileSync(swSource, 'utf8');
-        const hash = createHash('sha256').update(source);
+        const hash = createHash('sha256').update(source).update(readFileSync(headersFile));
         for (const url of urls) hash.update(url).update(readFileSync(join(dir, url === '/' ? 'index.html' : url)));
         writeFileSync(join(dir, 'sw.js'), renderServiceWorker(source, hash.digest('hex').slice(0, 16), urls));
       },

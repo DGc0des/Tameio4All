@@ -48,6 +48,8 @@ export function LiveClosingView(props: LiveClosingViewProps) {
   useEffect(() => {
     if (!active) setCalcFor(null);
   }, [active]);
+  // A box that disappears (the next closing starts) sends no blur: the others would keep seeing this client in it.
+  useEffect(() => () => focus(null), [focus]);
   const calcChannel = config.channels.find((c) => c.id === calcFor);
   return (
     <>

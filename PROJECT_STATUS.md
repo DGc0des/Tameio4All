@@ -206,7 +206,7 @@ scheme above (no High findings this stage). Fixed items keep their "why"; the mi
 | L70 | 110 has no test for: an unsubmitted day with a non-null `expected_current_id` (→ `closing_changed`, `current_id` null); `config_mismatch` on the unsubmitted branch; today with an open closing but no submission (→ `no_closing_day`) | Add to 110 | open |
 | L71 | The advisory-lock key builds its date with `p_business_date::text`, which follows `DateStyle` | Use `to_char(…, 'YYYY-MM-DD')` | open |
 | L72 | 110 has unused variables (`exp_`, `cases`) | Clean up | open |
-| L73 | The same-key race and the owner-vs-staff-submit locking in `owner_save_closing` are written but exercised by no test (single-transaction SQL tests cannot interleave) | Needs two real sessions (see Not verified) | open |
+| L73 | The same-key race and the owner-vs-staff-submit locking in `owner_save_closing` are written but exercised by no test (single-transaction SQL tests cannot interleave) | Needs two real sessions (see Not verified) | verified (stage 7) — `supabase/local/races.mjs`: the same owner save twice, and an owner save that waited for a submit |
 | L74 | `parseHistoryList`/`parseDayDetail` are lenient on purpose: missing `configs`/`staff_names` → `{}`, missing `corrects_closing_id` → `null`. Untested: `version_count` < 1 or non-integer, a non-object `configs`, the `closingDay` `ok:false` mapping | Add tests or tighten | open |
 | L75 | `model.ts`: `formatStampEl` maps `en-GB` weekday names and falls back to English if the runtime ICU differs; `snapshotFromInputs` does not check `newId()` output against the expense-id charset; `applyLocalEdit` accepts `e:<id>:d`/`:a` without an `e:<id>` line; the inputs → snapshot round trip drops expenses beyond `maxExpenses` and zero values (impossible for validated stored inputs); untested: duplicate-id replacement, a non-canonical denomination skip, `summarizeOpen` with an invalid box | Accept / test when touched | open |
 | L76 | `HistoryScreen`: list-row tests only check wiring against `summarizeInputs`, no literal amounts; no test that «Ξανά» repeats a non-default range; date inputs keep what was typed when the server answers a different range; the fetch effect refetches `(null, null)` on `api`/`shopId` change without resetting `from`/`to` (masked by `key={shopId}`) | Test / reset | open |
@@ -379,6 +379,13 @@ All fixed on `stage-7-hardening` unless the status says otherwise.
 | M62 | (browser audit) A large amount ran under «Φάκελος»; a colleague's name tag squeezed the expense description away; history rows ran into their amounts | Wrapping bar, tag on the box's edge, gaps | fixed |
 | L126 | (browser audit) Smaller ones: role badge, link spacing, selected version, open/close arrow, toast width, menu roles, missing name of an expense without description | | fixed |
 | L127 | Known vulnerabilities in development packages (vitest, parse5, source-map-js; none in what ships) | `npm audit fix` | fixed |
+| M63 | (last scan) The crash screen's «Ανανέωση» reopened the same stored build even when a fixed one was waiting | It switches to the waiting build (`updates.apply`) | fixed |
+| M64 | (last scan) Numbers typed while a correction was being saved were lost silently | The boxes are disabled during the save | fixed |
+| L128 | (last scan) «Δεν υπάρχει σύνδεση» of the owner area stayed for up to a minute after the connection was back | It asks again every 10 s and says so (auth-js repeats a failed answer for 60 s) | fixed |
+| L129 | (last scan) Owner sign-out offline with an expired token kept the session ~25 s: closing the app meanwhile undid it | The stored session is removed after 3 s | fixed |
+| L130 | (last scan) A deploy that changes only the headers (`vercel.json`) never reached installed phones | The headers are part of the build version | fixed |
+| L131 | (last scan) A cashier's name stayed on a box of the next closing | The box says goodbye when it disappears | fixed |
+| L132 | (last scan) The offline text spoke of a signed-in account on a cashier's phone | Text changed | fixed |
 | L115 | A server 502/503/504/429 stopped the live register until «Δοκίμασε ξανά» | Mapped to `network` (retried) | fixed |
 | L116 | `order` of an expense line was any JSON number (100 000 digits in every snapshot) | At most 32 characters | fixed |
 | L117 | The email of a removed member or a withdrawn invite was kept for good | Cleared on removal | fixed |
