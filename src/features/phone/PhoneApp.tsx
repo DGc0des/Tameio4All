@@ -267,7 +267,7 @@ export function PhoneApp({ api, store, now, newId, share, themePref, active, onT
     case 'unconfigured':
       return (
         <Message title="Ταμείο">
-          <p>Η σύνδεση με τον διακομιστή δεν έχει ρυθμιστεί (VITE_SUPABASE_URL / VITE_SUPABASE_PUBLISHABLE_KEY).</p>
+          <p>Η εφαρμογή δεν έχει ρυθμιστεί σωστά και δεν μπορεί να συνδεθεί. Ενημέρωσε τον υπεύθυνο του καταστήματος.</p>
         </Message>
       );
     case 'offline_no_cache':

@@ -36,9 +36,7 @@ export function OwnerApp(props: OwnerAppProps) {
         <OwnerHeader title="Διαχείριση" onBack={props.onExit} />
         <main className="page">
           <Card>
-            <p>
-              Η σύνδεση με τον διακομιστή δεν έχει ρυθμιστεί (VITE_SUPABASE_URL / VITE_SUPABASE_PUBLISHABLE_KEY).
-            </p>
+            <p>Η εφαρμογή δεν έχει ρυθμιστεί σωστά και δεν μπορεί να συνδεθεί.</p>
           </Card>
         </main>
       </div>

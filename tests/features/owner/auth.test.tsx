@@ -23,7 +23,7 @@ const type = (label: string, value: string) => fireEvent.change(screen.getByLabe
 describe('OwnerApp gate', () => {
   it('explains a missing server configuration', () => {
     start({ name: 'shops' }, null);
-    expect(screen.getByText(/VITE_SUPABASE_URL/)).toBeTruthy();
+    expect(screen.getByText(/δεν έχει ρυθμιστεί σωστά/)).toBeTruthy();
   });
 
   it('shows the login form in place of a protected route when signed out', async () => {
