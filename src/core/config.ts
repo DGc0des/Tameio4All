@@ -122,7 +122,7 @@ export function newShopConfig(): ShopConfig {
     channels: [],
     totals: defaultTotals(),
     envelopeTotalId: 'cash',
-    maxExpenses: 10,
+    maxExpenses: 30,
     tareItems: [],
   };
 }

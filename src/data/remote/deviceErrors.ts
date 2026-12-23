@@ -8,6 +8,10 @@ const str = (x: unknown): string => (typeof x === 'string' ? x : '');
 /** Server functions raise these as the error message (join_shop). */
 const RAISED = new Set(['invalid_code', 'not_a_device_session', 'other_shop']);
 
+/** A refusal our server names itself: it wins over any HTTP status. */
+const isRefusal = (err: unknown): boolean =>
+  typeof err === 'object' && err !== null && (RAISED.has(str((err as { message?: unknown }).message)) || (err as { code?: unknown }).code === '42501');
+
 /** Codes a `{ok:false,error}` payload may carry. */
 const PLAIN = [
   'not_a_device',
@@ -29,8 +33,16 @@ const PLAIN = [
 type Plain = (typeof PLAIN)[number];
 const isPlain = (s: string): s is Plain => (PLAIN as readonly string[]).includes(s);
 
-/** Never throws, whatever it is given. */
-export function mapDeviceError(err: unknown): DeviceError {
+/**
+ * HTTP statuses of a gateway or an overloaded server: nothing was decided, so the caller may retry. PostgREST
+ * answers what our functions raise with 400 (22023), 403/401 (42501) and 409 (23505), and an unexpected Postgres
+ * error with 500, which is deliberately not here.
+ */
+const TRANSIENT_STATUS = new Set([429, 502, 503, 504]);
+
+/** Never throws, whatever it is given. `status` = the HTTP status of an rpc reply, when there is one. */
+export function mapDeviceError(err: unknown, status?: number): DeviceError {
+  if (status !== undefined && TRANSIENT_STATUS.has(status) && !isRefusal(err)) return { code: 'network' };
   if (typeof err !== 'object' || err === null) return { code: 'unknown', detail: String(err) };
   const e = err as Record<string, unknown>;
   const message = str(e.message);

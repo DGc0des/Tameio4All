@@ -10,11 +10,14 @@ import './app/theme.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './app/App';
+import { registerServiceWorker } from './pwa/register';
 
 const root = document.getElementById('root');
 if (!root) throw new Error('#root element missing');
+// Not in dev: `vite dev` has no sw.js and a cached shell would hide edits.
+const updates = import.meta.env.PROD ? registerServiceWorker() : null;
 createRoot(root).render(
   <StrictMode>
-    <App />
+    <App updates={updates} />
   </StrictMode>,
 );

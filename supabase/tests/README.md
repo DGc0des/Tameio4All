@@ -4,7 +4,17 @@ Each `*.sql` file here is one self-contained transaction: it creates throwaway u
 impersonates owners and paired phones (`request.jwt.claims` + `set local role authenticated`),
 checks what they can and cannot do, and ends in `ROLLBACK` — nothing is left in the database.
 
-Run a file against the **dev** project only:
+**Locally (and in CI): `npm run test:db`.** It needs a throwaway Postgres 17 you run yourself, given as
+`TEST_DATABASE_URL` (default `postgres://postgres:postgres@127.0.0.1:5432/postgres`; a non-local host is refused), e.g.
+`docker run --rm -e POSTGRES_PASSWORD=postgres -p 5432:5432 postgres:17`. It builds the Supabase stubs
+(`supabase/local/stubs.sql`: auth, realtime, cron, the default grants) plus every migration, then runs each file here on
+its own copy, in parallel; a skipped block counts as a failure. `npm run test:db -- 060 170 races` runs only those.
+Last it runs `supabase/local/races.mjs`: real sessions at the same time (start/write/submit/owner save of one closing,
+join against «Νέος σύνδεσμος», many PIN guesses at once, everything at once without a deadlock) — what a file here, being
+one transaction, cannot show. The stubs are not Supabase: Realtime delivery, PostgREST, Auth and `pg_cron` runs are not
+covered.
+
+Or run a file against the **dev** project only:
 - Supabase dashboard → SQL editor → paste the whole file → Run, or
 - Claude via the Supabase connector (`execute_sql`).
 
@@ -131,3 +141,9 @@ manager's live `owner_save_closing`, `author_name` of the manager's, the cashier
 partition); removal keeping the name, a re-invite as «Νίκος Π.» renaming the earlier rows (the old row is back-dated:
 a transaction shares one `now()`), and account deletion showing `Διαγραμμένος συνεργάτης <8 hex>`. **Run on dev 2026-11-17, passes** (with the stage-6 migrations applied; partitions present, T5 not skipped). After both stage-6 migrations every file 010–200 was run on dev the same day and all pass.
 
+`210` audit fixes (`20261224000001_audit_fixes`): the business date never goes back (a second day-change edit, repeated
+edits, both clock changes minute by minute), `bad_day_change_time`, the newest 1000 suggestion lines, the bounded `order`
+of an expense line, a new PIN ending the cashier's session, `owner_rotate_join_key` with the old and new key, the email
+forgotten on removal, grants. **Runs locally
+and in CI.** The migration was applied to dev on 2026-12-24 (`audit_fixes`, 20261223230637 UTC; function bodies equal to the
+file). A shortened version of this file passed there (T1, T2, T4, T7, T8, T9); T3, T5, T6 and T10 ran locally only.

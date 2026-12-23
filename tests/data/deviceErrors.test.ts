@@ -22,6 +22,17 @@ describe('mapDeviceError', () => {
     expect(mapDeviceError({ message: 'x', code: 'session_not_found' })).toEqual({ code: 'not_a_device' });
     expect(mapDeviceError({ message: 'x', code: 'refresh_token_not_found' })).toEqual({ code: 'not_a_device' });
   });
+  it('a gateway / overload HTTP status is network (retried); 500 and definite refusals never are', () => {
+    for (const status of [429, 502, 503, 504]) {
+      expect(mapDeviceError({ message: '<html>upstream</html>' }, status)).toEqual({ code: 'network' });
+      expect(mapDeviceError({ message: '' }, status)).toEqual({ code: 'network' });
+    }
+    expect(mapDeviceError({ message: 'boom', code: 'XX000' }, 500)).toEqual({ code: 'unknown', detail: 'boom' });
+    expect(mapDeviceError({ message: 'nope', code: '22023' }, 400)).toEqual({ code: 'unknown', detail: 'nope' });
+    // A named refusal wins whatever the status says.
+    expect(mapDeviceError({ message: 'invalid_code', code: '22023' }, 503)).toEqual({ code: 'invalid_code' });
+    expect(mapDeviceError({ message: 'permission denied', code: '42501' }, 503)).toEqual({ code: 'not_a_device' });
+  });
   it('never throws on garbage', () => {
     expect(mapDeviceError(null).code).toBe('unknown');
     expect(mapDeviceError(undefined).code).toBe('unknown');

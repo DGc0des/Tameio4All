@@ -149,4 +149,34 @@ describe('OwnerStaffScreen', () => {
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Διαγραφή' }));
     expect((await within(screen.getByRole('dialog')).findByRole('alert')).textContent).toContain('Δεν υπάρχει σύνδεση');
   });
+
+  it('a PIN hint does not outlive its form, and «Ενεργός» keeps an open form with its text', async () => {
+    const api = fakeApi({ listStaff: vi.fn(() => ok([maria])) });
+    render(<OwnerStaffScreen api={api} shopId={SHOP} now={NOW} role="owner" />);
+    const row = await screen.findByRole('group', { name: 'ΜΑΡΙΑ' });
+    fireEvent.click(within(row).getByRole('button', { name: 'Αλλαγή PIN' }));
+    type('Νέο PIN ΜΑΡΙΑ', '12', row);
+    fireEvent.click(within(row).getByRole('button', { name: 'Αποθήκευση PIN' }));
+    expect(within(row).getByRole('alert')).toBeTruthy();
+    fireEvent.click(within(row).getByRole('button', { name: 'Άκυρο' }));
+    expect(within(row).queryByRole('alert')).toBeNull();
+
+    fireEvent.click(within(row).getByRole('button', { name: 'Μετονομασία' }));
+    type('Νέο όνομα ΜΑΡΙΑ', 'ΜΑΡΙΑ Κ.', row);
+    fireEvent.click(within(row).getByLabelText('Ενεργός'));
+    await waitFor(() => expect(api.listStaff).toHaveBeenCalledTimes(2));
+    expect((within(row).getByLabelText('Νέο όνομα ΜΑΡΙΑ') as HTMLInputElement).value).toBe('ΜΑΡΙΑ Κ.');
+  });
+
+  it('the new-PIN form says the cashier is signed out; the rename form does not', async () => {
+    render(<OwnerStaffScreen api={fakeApi({ listStaff: vi.fn(() => ok([maria])) })} shopId={SHOP} now={NOW} role="manager" />);
+    const row = await screen.findByRole('group', { name: 'ΜΑΡΙΑ' });
+    const note = () => within(row).queryByText('Θα αποσυνδεθεί από το ταμείο και θα ξαναμπεί με το νέο PIN.');
+    expect(note()).toBeNull();
+    fireEvent.click(within(row).getByRole('button', { name: 'Αλλαγή PIN' }));
+    expect(note()).toBeTruthy();
+    fireEvent.click(within(row).getByRole('button', { name: 'Άκυρο' }));
+    fireEvent.click(within(row).getByRole('button', { name: 'Μετονομασία' }));
+    expect(note()).toBeNull();
+  });
 });

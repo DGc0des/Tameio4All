@@ -82,7 +82,8 @@ export interface ClosingPlan {
 
 /** Everything the owner app does with the server. Screens receive this; tests pass a fake. */
 export interface OwnerApi {
-  session(): Promise<SessionInfo | null>;
+  /** `offline`: there is a stored session, but its expired token could not be refreshed without a connection. */
+  session(): Promise<SessionInfo | null | 'offline'>;
   onAuthChange(cb: (session: SessionInfo | null) => void): () => void;
   signIn(email: string, password: string): Promise<Result<void>>;
   signUp(email: string, password: string, redirectTo: string): Promise<Result<void>>;

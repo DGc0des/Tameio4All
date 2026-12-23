@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { OwnerRoute } from '../../../../src/app/router';
-import { addDaysIso, formatDayMonthLongEl, formatTimeEl, formatWeekdayEl } from '../../../../src/app/dates';
+import { addDaysIso, formatDayMonthLongEl, formatStampEl, formatTimeEl, formatWeekdayEl } from '../../../../src/app/dates';
 import { juiceBarPreset } from '../../../../src/core/presets';
 import { formatEuro } from '../../../../src/core/money';
 import type { ClosingInputs } from '../../../../src/core/formula';
@@ -51,10 +51,12 @@ const card = (date: string) => screen.getByRole('button', { name: cardName(date)
 /** Every card of the grid (buttons and inert ones), in document order. */
 const cards = () => Array.from(document.querySelectorAll<HTMLElement>('.week-card'));
 const inertCard = (date: string) => screen.getByText(formatDayMonthLongEl(date)).closest<HTMLElement>('.week-card')!;
+/** The preset's own total of the expenses; the cards then have no separate «Έξοδα» line. */
+const EXPENSES = 'ΣΥΝΟΛΟ ΕΞΟΔΩΝ';
 const RANGE = '9 – 15 Νοεμβρίου 2026';
 const expectedLines = (inp: unknown) => {
   const s = summarizeInputs(juiceBarPreset, inp)!;
-  return [...s.totals.map((t) => [t.label, formatEuro(t.cents)] as const), ['Έξοδα', formatEuro(s.expensesCents)] as const];
+  return s.totals.map((t) => [t.label, formatEuro(t.cents)] as const);
 };
 
 /** The server's answer for whatever week is asked for (null/null: the default range). */
@@ -153,7 +155,7 @@ describe('HistoryScreen week view', () => {
     for (const [label, euro] of expectedLines(inputs(3))) {
       expect(within(r).getByText(label).parentElement!.textContent).toContain(euro);
     }
-    expect(within(r).getByText('Έξοδα').parentElement!.textContent).toContain(formatEuro(850));
+    expect(within(r).getByText(EXPENSES).parentElement!.textContent).toContain(formatEuro(850));
     expect(within(r).getByText(`ΜΑΡΙΑ · ${formatTimeEl('2026-11-10T21:00:00Z')}`)).toBeTruthy();
     expect(within(r).queryByText('Δεν διαβάζεται')).toBeNull();
     expect(within(r).queryByText('Σήμερα')).toBeNull();
@@ -168,7 +170,8 @@ describe('HistoryScreen week view', () => {
     await screen.findByText(RANGE);
     const corrected = card('2026-11-10');
     expect(within(corrected).getByText('διορθωμένο')).toBeTruthy();
-    expect(within(corrected).getByText(/Ιδιοκτήτης ·/)).toBeTruthy();
+    // A correction may be made on a later day, so it carries its date.
+    expect(within(corrected).getByText(`Ιδιοκτήτης · ${formatStampEl('2026-11-10T21:00:00Z')}`)).toBeTruthy();
     expect(within(corrected).queryByText(/υποβολές/)).toBeNull();
     const several = card('2026-11-09');
     expect(within(several).getByText('2 υποβολές')).toBeTruthy();
@@ -264,7 +267,7 @@ describe('HistoryScreen week view', () => {
     await screen.findByText(RANGE);
     const r = card(TODAY);
     expect(within(r).getByText('Σήμερα')).toBeTruthy();
-    expect(within(r).getByText('Έξοδα').parentElement!.textContent).toContain(formatEuro(850));
+    expect(within(r).getByText(EXPENSES).parentElement!.textContent).toContain(formatEuro(850));
     expect(within(r).queryByText('Σε εξέλιξη')).toBeNull();
     fireEvent.click(r);
     expect(navigate).toHaveBeenLastCalledWith({ name: 'shop', shopId: SHOP, tab: 'history', date: TODAY });
@@ -280,6 +283,41 @@ describe('HistoryScreen week view', () => {
     for (const [label, euro] of expectedLines(withNothing)) {
       expect(within(r).getByText(label).parentElement!.textContent).toContain(euro);
     }
+  });
+
+  it('«διορθωμένο» shows when any closing of the day was corrected, not only the last', async () => {
+    setup(list([{
+      businessDate: '2026-11-10', cashMode: 'separate', closingsPlanned: 2, closings: [
+        { closingNo: 1, status: 'submitted', current: version('a', { kind: 'owner_correction', authorName: 'Ιδιοκτήτης' }), versionCount: 2 },
+        { closingNo: 2, status: 'submitted', current: version('b'), versionCount: 1 },
+      ],
+    }]));
+    await screen.findByText(RANGE);
+    expect(within(card('2026-11-10')).getByText('διορθωμένο')).toBeTruthy();
+  });
+
+  it('a card has the «Έξοδα» line only when no shown total is the expenses total', async () => {
+    setup(list([submitted('2026-11-10', version('v1'))]));
+    await screen.findByText(RANGE);
+    expect(within(card('2026-11-10')).queryByText('Έξοδα')).toBeNull();
+    expect(within(card('2026-11-10')).getByText(EXPENSES)).toBeTruthy();
+    cleanup();
+    const hidden = structuredClone(juiceBarPreset);
+    for (const t of hidden.totals) if (t.label === EXPENSES) t.showInSummary = false;
+    setup(list([submitted('2026-11-10', version('v1'))], { configs: { cfg1: hidden } }));
+    await screen.findByText(RANGE);
+    expect(within(card('2026-11-10')).getByText('Έξοδα').parentElement!.textContent).toContain(formatEuro(850));
+  });
+
+  it('today without a submission is inert for a role without «Σήμερα»', async () => {
+    const navigate = vi.fn();
+    render(<HistoryScreen api={fakeApi({ listClosings: vi.fn(() => ok(list([]))) })} shopId={SHOP} navigate={navigate} canOpenToday={false} />);
+    await screen.findByText(RANGE);
+    const c = inertCard(TODAY);
+    expect(within(c).getByText('Σε εξέλιξη')).toBeTruthy();
+    expect(c.tagName).toBe('DIV');
+    fireEvent.click(c);
+    expect(navigate).not.toHaveBeenCalled();
   });
 
   it('today without a submission says «Σε εξέλιξη» and opens the «Σήμερα» tab', async () => {
@@ -327,7 +365,7 @@ describe('HistoryScreen week view', () => {
     expect(within(card('2026-11-09')).getByText('Δεν διαβάζεται')).toBeTruthy();
     expect(within(card('2026-11-10')).getByText(/ΜΑΡΙΑ ·/)).toBeTruthy(); // the footer survives
     expect(within(card('2026-11-11')).queryByText('Δεν διαβάζεται')).toBeNull();
-    expect(within(card('2026-11-11')).getByText('Έξοδα').parentElement!.textContent).toContain(formatEuro(850));
+    expect(within(card('2026-11-11')).getByText(EXPENSES).parentElement!.textContent).toContain(formatEuro(850));
   });
 
   it('unreadable inputs and an unreadable unsubmitted day in another week leave its readable card alone', async () => {
@@ -344,7 +382,7 @@ describe('HistoryScreen week view', () => {
     expect(within(card('2026-11-07')).getByText('Δεν διαβάζεται')).toBeTruthy();
     expect(within(card('2026-11-07')).getByText('Δεν υποβλήθηκε')).toBeTruthy();
     expect(within(card('2026-11-06')).queryByText('Δεν διαβάζεται')).toBeNull();
-    expect(within(card('2026-11-06')).getByText('Έξοδα').parentElement!.textContent).toContain(formatEuro(850));
+    expect(within(card('2026-11-06')).getByText(EXPENSES).parentElement!.textContent).toContain(formatEuro(850));
   });
 
   it('a config id that names an Object.prototype member is unreadable, not looked up on the prototype', async () => {

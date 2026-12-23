@@ -43,4 +43,15 @@ describe('DayChangeCard', () => {
     expect((await screen.findByRole('alert')).textContent).toBeTruthy();
     expect(screen.queryByText(/Ισχύει από/)).toBeNull();
   });
+
+  it('a cleared time cannot be saved', async () => {
+    const setDayChange = vi.fn(() => ok('2026-11-08'));
+    render(<DayChangeCard api={fakeApi({ setDayChange })} shopId={SHOP} />);
+    await screen.findByText('Αλλαγή ημέρας');
+    fireEvent.change(input(), { target: { value: '' } });
+    const save = screen.getByRole('button', { name: 'Αποθήκευση' }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    fireEvent.click(save);
+    expect(setDayChange).not.toHaveBeenCalled();
+  });
 });

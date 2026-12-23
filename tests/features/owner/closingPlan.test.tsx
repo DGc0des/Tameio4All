@@ -85,4 +85,19 @@ describe('ClosingPlanCard', () => {
     expect(save().disabled).toBe(false);
     expect(screen.queryByText(/Αποθηκεύτηκε/)).toBeNull();
   });
+
+  it('«Αποθηκεύτηκε» is not shown for a count changed while the save was in flight', async () => {
+    let settle: (r: { ok: true; data: undefined }) => void = () => {};
+    render(<ClosingPlanCard api={fakeApi({ setClosingPlan: vi.fn(() => new Promise<{ ok: true; data: undefined }>((res) => { settle = res; })) })} shopId={SHOP} />);
+    await screen.findByText('Κλεισίματα ανά ημέρα');
+    fireEvent.click(plus());
+    fireEvent.click(save());
+    fireEvent.click(plus());
+    settle({ ok: true, data: undefined });
+    await vi.waitFor(() => expect(save().disabled).toBe(false));
+    expect(number().textContent).toBe('3');
+    expect(screen.queryByText(/Αποθηκεύτηκε/)).toBeNull();
+    fireEvent.click(minus());
+    await vi.waitFor(() => expect(save().disabled).toBe(true));
+  });
 });

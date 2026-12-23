@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
-import { clearCachedContext, clearStaffSession, saveStaffSession } from '../../data/local/phone';
+import { clearCachedContext, clearStaffSession, loadCachedContext, loadStaffSession, saveStaffSession } from '../../data/local/phone';
 import type { ThemePref } from '../../data/local/prefs';
 import type { KeyValueStore } from '../../data/local/storage';
 import type { DeviceApi, DeviceError, StaffSession } from '../../data/remote/deviceApi';
@@ -19,6 +19,11 @@ import { SignInScreen } from './SignInScreen';
 export type JoinLink = { key: string | null };
 
 const MALFORMED_LINK = 'Ο σύνδεσμος δεν είναι σωστός.';
+
+/** A start this slow opens the cached register (when there is one to open) while the load goes on. */
+export const SLOW_LOAD_MS = 4000;
+/** While offline and visible, the phone asks the server again this often. */
+export const OFFLINE_RECHECK_MS = 25_000;
 
 export interface PhoneAppProps {
   /** null = the server connection is not configured. */
@@ -73,11 +78,11 @@ function LoadErrorScreen({ error, onRetry }: { error: DeviceError; onRetry: () =
   );
 }
 
-const OfflineBanner = ({ onRetry }: { onRetry: () => void }) => (
+const OfflineBanner = ({ checking, onRetry }: { checking: boolean; onRetry: () => void }) => (
   <p className="notice" role="status">
     Εκτός σύνδεσης{' '}
-    <button type="button" className="btn btn-text" onClick={onRetry}>
-      Δοκίμασε ξανά
+    <button type="button" className="btn btn-text" disabled={checking} onClick={onRetry}>
+      {checking ? 'Έλεγχος…' : 'Δοκίμασε ξανά'}
     </button>
   </p>
 );
@@ -87,17 +92,36 @@ export function PhoneApp({ api, store, now, newId, share, themePref, active, onT
   const [gate, dispatch] = useReducer(gateReducer, { s: 'loading' });
   const label = useMemo(() => platformLabel(typeof navigator === 'undefined' ? '' : navigator.userAgent), []);
 
-  // The one load path (incl. the silent re-join with a stored key: model/load.ts).
+  // The one load path (incl. the silent re-join with a stored key: model/load.ts). `running` is the load whose
+  // answer counts: a newer one replaces it, and a late answer of a replaced one is dropped.
+  const running = useRef<object | null>(null);
+  // The person tapped «Δοκίμασε ξανά» on the offline banner and a load is still running.
+  const [checking, setChecking] = useState(false);
   const load = useCallback(async () => {
     if (api === null) return dispatch({ t: 'no_client' });
-    dispatch(await loadGate(api, store, label));
+    const mine = {};
+    running.current = mine;
+    const isCurrent = () => running.current === mine;
+    const answer = await loadGate(api, store, label, isCurrent);
+    if (!isCurrent()) return;
+    running.current = null;
+    setChecking(false);
+    dispatch(answer);
   }, [api, store, label]);
 
-  // The one load path: runs on mount and whenever the gate asks for a reload by entering `loading`.
+  // Runs on mount and whenever the gate asks for a reload by entering `loading`. An answer that takes long (an
+  // expired access token without a connection: auth-js retries for ~25 s) must not keep the register away: after
+  // SLOW_LOAD_MS the cached one opens, offline, and the answer lands later.
   const reloading = gate.s === 'loading';
   useEffect(() => {
-    if (reloading) void load();
-  }, [reloading, load]);
+    if (!reloading) return;
+    void load();
+    const slow = setTimeout(
+      () => dispatch({ t: 'slow', cached: loadCachedContext(store), stored: loadStaffSession(store) }),
+      SLOW_LOAD_MS,
+    );
+    return () => clearTimeout(slow);
+  }, [reloading, load, store]);
 
   // Stored state follows the gate: the session lives exactly as long as `ready`.
   useEffect(() => {
@@ -106,22 +130,32 @@ export function PhoneApp({ api, store, now, newId, share, themePref, active, onT
     if (gate.s === 'unpaired') clearCachedContext(store);
   }, [gate, store]);
 
-  // While offline, re-check the server when the browser regains its connection or comes back into view.
-  // The retry enters `loading` (the one reload path); the register's unsent edits stay in its persisted queue.
+  // While offline, ask the server again when the browser regains its connection, when the page is looked at again,
+  // and every OFFLINE_RECHECK_MS while it is (a check right after a reconnect can still fail). In the background and
+  // one at a time: the register / sign-in screen stays as it is, and the gate changes only if the answer decides.
   const offline = gate.s === 'offline_no_cache' || ((gate.s === 'ready' || gate.s === 'signed_out') && gate.offline);
-  const retry = useCallback(() => dispatch({ t: 'retry' }), []);
+  const recheck = useCallback(() => {
+    if (running.current === null) void load();
+  }, [load]);
   useEffect(() => {
     if (!offline) return;
-    const onVisibility = () => {
-      if (document.visibilityState === 'visible') retry();
+    const whenVisible = () => {
+      if (document.visibilityState === 'visible') recheck();
     };
-    window.addEventListener('online', retry);
-    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('online', recheck);
+    document.addEventListener('visibilitychange', whenVisible);
+    const timer = setInterval(whenVisible, OFFLINE_RECHECK_MS);
     return () => {
-      window.removeEventListener('online', retry);
-      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('online', recheck);
+      document.removeEventListener('visibilitychange', whenVisible);
+      clearInterval(timer);
     };
-  }, [offline, retry]);
+  }, [offline, recheck]);
+  const checkNow = () => {
+    setChecking(true);
+    recheck();
+  };
+  const retry = useCallback(() => dispatch({ t: 'retry' }), []);
 
   // Link intake: the link is copied into state once (a re-render or StrictMode's second effect run with the
   // same link must not take it twice) and App clears the hash. A later, new link is taken again.
@@ -170,9 +204,11 @@ export function PhoneApp({ api, store, now, newId, share, themePref, active, onT
     setSwitching(false);
     setSwitchKey(null);
     setLink(null);
-    // Reload: the stored staff session is for the old store and is cleared by the gate's rules.
-    if (r.ok) dispatch({ t: 'paired' });
-    else setLinkNotice(deviceErrorMessage(r.error));
+    if (!r.ok) return setLinkNotice(deviceErrorMessage(r.error));
+    // The stored session and context are the old store's: gone before the reload, or a slow one would open them.
+    clearStaffSession(store);
+    clearCachedContext(store);
+    dispatch({ t: 'paired' });
   };
 
   const onPaired = useCallback(() => {
@@ -231,7 +267,7 @@ export function PhoneApp({ api, store, now, newId, share, themePref, active, onT
     case 'unconfigured':
       return (
         <Message title="Ταμείο">
-          <p>Η σύνδεση με τον διακομιστή δεν έχει ρυθμιστεί (VITE_SUPABASE_URL / VITE_SUPABASE_PUBLISHABLE_KEY).</p>
+          <p>Η εφαρμογή δεν έχει ρυθμιστεί σωστά και δεν μπορεί να συνδεθεί. Ενημέρωσε τον υπεύθυνο του καταστήματος.</p>
         </Message>
       );
     case 'offline_no_cache':
@@ -259,9 +295,9 @@ export function PhoneApp({ api, store, now, newId, share, themePref, active, onT
       return (
         api && (
           <>
-            {gate.offline && <OfflineBanner onRetry={retry} />}
+            {gate.offline && <OfflineBanner checking={checking} onRetry={checkNow} />}
             {linkOverlay(gate.ctx.shopName)}
-            <SignInScreen api={api} shopName={gate.ctx.shopName} onSignedIn={onSignedIn} onServerError={onServerError} onOwner={onOwner} />
+            <SignInScreen api={api} shopName={gate.ctx.shopName} offline={gate.offline} onSignedIn={onSignedIn} onServerError={onServerError} onOwner={onOwner} />
           </>
         )
       );
@@ -272,7 +308,7 @@ export function PhoneApp({ api, store, now, newId, share, themePref, active, onT
       // The register computes with the open closing's pinned config (from its snapshot), not ctx.config.
       return (
         <>
-          {gate.offline && <OfflineBanner onRetry={retry} />}
+          {gate.offline && <OfflineBanner checking={checking} onRetry={checkNow} />}
           {linkOverlay(ctx.shopName)}
           <RegisterScreen
             key={`${ctx.shopId}:${ctx.businessDate}`}

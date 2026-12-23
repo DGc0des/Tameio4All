@@ -9,7 +9,7 @@ dashboard» and «Owner corrections» sections are stage 3). Plans: `docs/superp
 `2026-11-11-stage-3-history-and-corrections.md`; stage 4 store link entry: `2026-11-11-stage-4-store-link-entry.md`,
 spec `docs/superpowers/specs/2026-11-11-store-link-entry-design.md`; stage 5 multiple closings per day:
 `2026-11-17-stage-5-multiple-closings-per-day.md`, spec `docs/superpowers/specs/2026-11-17-multiple-closings-per-day-design.md`; stage 6 shop roles: `2026-11-17-stage-6-shop-roles.md`,
-spec `docs/superpowers/specs/2026-11-17-shop-roles-design.md`).
+spec `docs/superpowers/specs/2026-11-17-shop-roles-design.md`; stage 7 hardening has no plan: see «PWA, month report and hardening (stage 7)» below and `WORK_LOG_2026-12-24.md`).
 
 ## Architecture
 - `src/core/` — pure TypeScript money logic. No packages, no DOM, no Supabase. Every UI and
@@ -58,7 +58,7 @@ spec `docs/superpowers/specs/2026-11-17-shop-roles-design.md`).
  Roles (stage 6): the shop list (`my_shops`) carries each shop's role and `myName`; `ShopLayout` shows the tabs of
  `allowedTabs(role)` (owner: all five; manager: «Σήμερα» · «Ιστορικό» · «Προσωπικό» · «Συσκευές»; accountant: «Ιστορικό»)
  and sends a tab the role lacks to `landingTab(role)` (replace); actions by `can(role, …)` (`model/roles.ts`). «Ρυθμίσεις»
- (owner only) holds the «Συνεργάτες» card (`settings/MembersCard.tsx`: invite, link/mailto, role change, removal,
+ is owner only; «Προσωπικό» shows the owner (not a manager) the «Συνεργάτες» card (`settings/MembersCard.tsx`: invite, link/mailto, role change, removal,
  reissue). `InviteScreen` (`#/owner/invite/<token>`) shows the invite to the signed-in person and accepts it.
 - `src/features/owner/history/` — «Ιστορικό» (stage 3, per closing since stage 5): `types.ts` (`HistoryList`/`HistoryDay`/
   `HistoryClosing`/`DayDetail`/`DayClosing`/`ClosingVersion`), pure `model.ts` (`summarizeInputs`/`summarizeOpen`, `weekCells`,
@@ -91,6 +91,10 @@ spec `docs/superpowers/specs/2026-11-17-shop-roles-design.md`).
   up to 3× (1/2/4 s waits) and give up after ≈ 67 s. A timeout rejects with the fixed
   message `request_timeout`, which both `mapDeviceError` and `mapError` map to `network` (cross-file: the message in
   `timeoutFetch.ts` and both `NETWORK_RE`). Never add a second client or a raw `fetch`.
+- Every phone RPC goes through `rpc()` in `device.ts`: when the session lookup fails as `network` (an expired token that could
+  not be refreshed) nothing is sent, because supabase-js would send the publishable key and the server's 42501 would read as
+  «not in a store». `mapDeviceError(err, status)` maps a reply with 429/502/503/504 to `network` (never 500), unless the
+  server named a refusal.
 - Money is integer cents everywhere in core. Parse with `parseAmount`; display with `formatEuro`
   (UI) — `formatCents` is the plain form.
 - `ShopConfig` and `ClosingInputs` both carry a `schema: 1` field (day-zero identifier). Bump it
@@ -195,11 +199,13 @@ spec `docs/superpowers/specs/2026-11-17-shop-roles-design.md`).
   24 h)` → 15 m, 30 m, 1 h, 2 h, 4 h, 8 h, 16 h, then 24 h (`staff.lock_level` / `devices.lock_level`); the level
   restarts at 0 when the previous lock ended more than 7 days ago (or there was none). **A correct PIN never clears
   `locked_until` or `lock_level`** (an expired lock is harmless and the level must survive); it resets only its own
-  track's counter. `unlock_staff`/`set_staff_pin` reset the cashier's counter, lock and level; «Αφαίρεση»
+  track's counter. `unlock_staff`/`set_staff_pin` reset the cashier's counter, lock and level (a new PIN also ends that cashier's open sessions, since
+  `20261224000001_audit_fixes`); «Αφαίρεση»
   (`owner_remove_device`) deletes the device row and with it its lock and trust rows (cascade); a `join_shop` that
   moves a phone to another shop deletes its trust rows and clears its lock. **Lock order device → staff**:
   `check_staff_pin` locks the `devices` row `FOR UPDATE` first, then the `staff` row; any function that locks both
-  must keep that order. Residual, accepted: an outsider can keep a cashier locked on phones that cashier has never
+  must keep that order. Sessions come after devices (`owner_rotate_join_key`, `owner_remove_device`: key → devices → sessions), and
+  `join_shop` holds the key row `for share` until commit, so a join and «Νέος σύνδεσμος» cannot miss each other. Residual, accepted: an outsider can keep a cashier locked on phones that cashier has never
   used (the way out is «Νέος σύνδεσμος»); a phone locked for a long time is freed by «Αφαίρεση» (it re-joins
   untrusted); a locked trusted phone can also shed its lock by clearing its site data or switching to another shop and
   back (a new device row, no trust rows), after which its tries count on the cashier track — no better for an attacker
@@ -233,23 +239,28 @@ spec `docs/superpowers/specs/2026-11-17-shop-roles-design.md`).
   out of glass containers the same way.
 - Business day: the shop's business date comes only from `private.business_date` (Europe/Athens, the owner's
   day-change time, default 04:00; a new time takes effect from the next business day, via
-  `prev_day_change_time`/`day_change_switch_at`). The phone never computes it; it reads `business_date` from
-  `device_context()` and `staff_sign_in`.
+  `prev_day_change_time`/`day_change_switch_at`). The date never goes back (a floor on both sides of the
+  switch; a day starts at one instant also when the clocks change); `set_day_change_time` refuses a missing time and `24:00`
+  (`bad_day_change_time`). The phone never computes it; it reads `business_date` from `device_context()` and `staff_sign_in`.
 - Staff session (`staff_sessions`): `staff_sign_in` verifies the PIN and returns a random token; only its sha256
   is stored (the PIN is never stored; the raw token only lives on the phone). One live session per phone (a new
   sign-in revokes the phone's earlier ones), valid for its business date only; it dies on sign-out, device
   revocation or staff deactivation. Phone functions authorize from the token + `auth.uid()`, never a
   client-sent staff or shop id. Phones cannot read `staff_sessions`/`device_staff_trust` or call `private.*`.
 - Phone: a stored `StaffSession` is used only when its `shopId` and `businessDate` match the device context;
-  it is saved while the gate is `ready` and cleared on `signed_out`/`unpaired`. The gate entering `loading` is the
-  one reload path (PhoneApp runs `loadGate`): after joining, after a sign-in that was offline or doesn't match
-  the context, on `session_invalid`/`wrong_day` (which also clear the stored session), and on the gate's `retry`
-  (while offline: the `online` event, the page becoming visible, «Δοκίμασε ξανά»; also from `load_error`). Load
+  it is saved while the gate is `ready` and cleared on `signed_out`/`unpaired`. `loadGate` is the one load path. The gate enters
+  `loading` after joining, after a sign-in that was offline or doesn't match the context, on `session_invalid`/`wrong_day`
+  (which also clear the stored session), and on `retry` from `offline_no_cache`/`load_error`. An offline register, sign-in
+  or `offline_no_cache` is re-checked **in the background** (`online`, the page becoming visible, every
+  `OFFLINE_RECHECK_MS` = 25 s while visible, «Δοκίμασε ξανά»), one load at a time, without entering `loading` (nothing being
+  typed is unmounted). A load still running after `SLOW_LOAD_MS` = 4 s opens the cached register offline if the stored
+  session matches the cached context (`slow`); the answer lands later. A newer load supersedes an older one, whose answer is
+  dropped (it stores nothing and joins nothing). Load
   order: `session()` first — only a lookup that succeeded with no session means unpaired (stored session + cached
   context cleared); a failed lookup is "couldn't tell" (auth-js returns `{session:null, error}` when an expired
   access token can't be refreshed offline) and falls through to `context()`. `join` refuses on a failed lookup. Only a `network` failure falls back to the cached context (offline); `device_revoked`/
   `not_a_device` (incl. Postgres 42501) go to the entry screen (after the one silent re-join attempt); any other failure is `load_error` (message + retry, never a cached
-  register). A phone in a store with nobody signed in renders only the sign-in screen (no register fields, no amounts).
+  register) from `loading`/`offline_no_cache`; with an offline register or sign-in on screen an undecided failure changes nothing. A phone in a store with nobody signed in renders only the sign-in screen (no register fields, no amounts).
 
 ### Live shared closing (stage 2)
 - **Open closing.** One row per shop per business day **per closing number** in `open_closings` (+ `open_closing_fields`;
@@ -314,8 +325,11 @@ spec `docs/superpowers/specs/2026-11-17-shop-roles-design.md`).
   read-modify-write that keeps them and drops other authors' items of a day before `currentDate` (unsendable).
   An item stored without an author (pre-tagging) fails the shape check and is dropped. **Sign-out** drains first:
   `drain(SIGN_OUT_DRAIN_MS = 3000)` flushes typing and waits until nothing of the day is queued or in flight (at
-  once `false` when offline/halted), then `staff_sign_out`; whatever is left stays stored under the cashier. A persisted item whose base was `null` gets a base from the
-  reloaded snapshot on startup (otherwise a replay after a remount would silently overwrite a newer value).
+  once `false` when offline/halted), then `staff_sign_out`; whatever is left stays stored under the cashier. If `drain` fails with unsent boxes the sheet stays, says how
+  many (`unsentBoxes`) and offers «Αλλαγή ούτως ή άλλως»; offline, `staff_sign_out` is not awaited. A persisted item whose base was `null` gets a base from the
+  reloaded snapshot on startup (otherwise a replay after a remount would silently overwrite a newer value). The same happens
+  the moment the engine leaves live (channel drop, network failure, halt: `withBases`), so only edits sent while live are
+  last-write-wins.
   `stale` → adopt the server value (a stale write with the same value counts as an ack), `network` → keep and
   retry (fixed 3 s, no backoff), `wrong_day` (phone and owner) → drop edits of the old day, tell the person, resync,
   `wrong_closing` (phone and owner, stage 5) → drop this author's edits of that closing, `WRONG_CLOSING_NOTICE`, resync,
@@ -340,9 +354,9 @@ spec `docs/superpowers/specs/2026-11-17-shop-roles-design.md`).
   owner of the shop, or a phone with a live staff session in that shop. A revoked phone / deactivated cashier /
   signed-out token loses **writes** at once (every call re-checks the session) and cannot **join** the channel.
   Known limit: Realtime checks the policy at channel join (and on token refresh), not per message — a client
-  already joined keeps *receiving* broadcasts until it rejoins or its access token is refreshed. Likewise an idle
-  phone keeps showing yesterday's numbers after the day change until something makes it resync (a write, a
-  broadcast of the new day, a reconnect, a reload).
+  already joined keeps *receiving* broadcasts until it rejoins or its access token is refreshed. An idle
+  view shows yesterday's numbers after the day change only until it resyncs: when the page becomes visible and every
+  `VIEW_REFRESH_MS` = 10 min while visible and live (`engine.refresh`).
   Known clash: an owner signing in on a paired phone's browser leaves the register mounted-but-hidden, so opening
   «Σήμερα» for the same shop there would open a second channel on one topic (see `live.ts`).
 - **Presence** (who is looking at the register, `name` only) is the only thing clients publish directly.
@@ -369,7 +383,9 @@ spec `docs/superpowers/specs/2026-11-17-shop-roles-design.md`).
 - **Idempotency key** (client): minted when the submit sheet opens, kept while the inputs are unchanged and not
   yet acknowledged (retry / reopened sheet reuse it); an edit, a successful submit, or `draft_changed` makes the
   next opening mint a new key. `draft_changed` (and, stage 5, `wrong_closing`) is not a failure: it does **not** go to
-  `onServerError` (the sheet resyncs and asks the cashier to review); every other submit/suggestion failure does (the gate decides).
+  `onServerError`. `draft_changed`: the sheet resyncs and follows the live closing for review. `wrong_closing`: the sheet closes with a
+  toast and a resync; a sheet never follows onto another closing or day. Every other submit/suggestion failure goes to the gate. A failure
+  that arrives after its sheet was closed shows as a toast.
   The sheet freezes `{draft, derived, revision, configId, closingNo}` when it opens and submits exactly that
   (`SubmitTarget`), never the register's current snapshot. The
   register submits only through `DeviceApi.submit` as the signed-in cashier; nothing is stored as a local
@@ -544,7 +560,7 @@ payloads ships with them (the old parsers cannot read the new `list`/`day` shape
   Phone UI: the header button «Έναρξη Nου κλεισίματος» shows only when `canStartNext` (number < plan, submitted, not
   changed since, no unsent edits of this closing); the `StartNextSheet` confirms; ok / `wrong_closing` → close + resync
   (the returned snapshot is never applied by hand); `not_submitted`/`no_more_closings` → message in the sheet + resync;
-  session/day errors → `onServerError`. The owner cannot start a closing.
+  session/day errors → `onServerError`. The open sheet closes when the live closing number changes. The owner cannot start a closing.
 - **`wrong_closing`.** `private.write_closing_field` and `submit_closing` lock the live row and refuse a `closing_no` that
   is not it, or when a higher row exists (`{ok:false,error:'wrong_closing'}`, nothing stored); `start_next_closing`
   holds the same lock while inserting, so a write blocked behind a start sees the new row (argued, not tested with two
@@ -582,7 +598,7 @@ payloads ships with them (the old parsers cannot read the new `list`/`day` shape
   and authors and records `last_submit`. Read from the SQL, not tested: a «Καταχώρηση αλλαγών» that lands just after a
   start is saved as a correction of the now earlier closing (no revision check). **Declined by the final review:** in
   `running` mode an owner correction of closing 1's expenses does not reach the lines already copied into closing 2.
-- **Suggestions.** `expense_suggestion_data(p_token)` takes the current version of every `(business_date, closing_no)` of the
+- **Suggestions.** `expense_suggestion_data(p_token)` returns the newest 1000 lines, oldest first (PostgREST cuts at 1000 rows). It takes the current version of every `(business_date, closing_no)` of the
   last 180 days; for a day whose closing-1 open closing is `'running'` only the highest-numbered submitted closing (its lines repeat
   in every closing).
 - **Accepted server asymmetries.** The day detail of a day without a closing-1 open closing reports `closings_planned =
@@ -616,7 +632,7 @@ nothing (every account counts as confirmed) — verify it is on.
   trimmed), `role` (`'manager'|'accountant'`; the owner is `shops.owner_id`, never a row), `invite_token_hash` (sha256;
   null once accepted/removed), `invited_at`, `invite_expires_at` (+7 days), `user_id` (access link, null until accepted,
   set null when the auth user is deleted), `member_uid` (permanent attribution key: no foreign key, never cleared),
-  `accepted_at`, `removed_at` (removal keeps the row). Live-row uniqueness: one live row per `(shop_id, email)` and per
+  `accepted_at`, `removed_at` (removal keeps the row and its `display_name`, and clears the email). Live-row uniqueness: one live row per `(shop_id, email)` and per
   `(shop_id, user_id)` (`where removed_at is null`). Cap: 20 live rows per shop (`too_many_members`). A re-invite of a
   removed person is a new row. Account deletion turns every row of the person into a tombstone: «Διαγραμμένος
   συνεργάτης <first 8 hex of member_uid>», no email, removed, no `user_id` — the text is produced only in SQL
@@ -650,7 +666,7 @@ nothing (every account counts as confirmed) — verify it is on.
   `auth.users.email_confirmed_at` set (`invite_unconfirmed`) → `auth.users.email` equals the invited email
   (`invite_wrong_email`); the email comes from `auth.users`, never the JWT. A row of a shop the caller owns or is already a
   live member of is marked removed instead; if nothing is accepted the call raises `already_member` (everything rolls back).
-- **Eight owner error strings**, each with a `mapError` case and a Greek `ownerErrorMessage`: `too_many_members`,
+- **Eight owner error strings** (plus `bad_day_change_time` and Auth's `same_password` in stage 7), each with a `mapError` case and a Greek `ownerErrorMessage`: `too_many_members`,
   `already_member`, `already_owner`, `bad_member`, `invite_invalid`, `invite_expired`, `invite_unconfirmed`,
   `invite_wrong_email`.
 - **Office names** (`…000004`): `private.office_name(shop, uid)` is the only producer of office-side names (no client
@@ -663,13 +679,48 @@ nothing (every account counts as confirmed) — verify it is on.
 - **Queue author** of an office-side person in «Σήμερα» is `office:<uid>` (`officeQueueAuthor`, `ShopLayout` builds `me`):
   two office people in one browser never send each other's queued edits. Items stored under the pre-stage-6 author
   `'owner'` stay hidden and are dropped after their day by `savePending`.
+- **A manager who leaves the role** still knows the store link and the PINs they set. `MembersCard` says so on removal and on
+  manager → accountant and points to «Νέος σύνδεσμος» and new PINs; the key is never rotated automatically (it signs out
+  every phone).
 - **Removal** takes effect at once for every function call, table policy and realtime **join**. Known limit (like
   stage 2): a removed member already joined to `shop:<id>` keeps *receiving* broadcasts until the channel rejoins or the
   access token refreshes.
 
+### PWA, month report and hardening (stage 7)
+Branch `stage-7-hardening`. What was found and fixed is in `PROJECT_STATUS.md` («Stage 7»); verification limits there too.
+- **Installable app.** `src/pwa/sw.js` is the hand-written service worker source; `build/pwaPlugin.ts` fills in the version and
+  the file list and writes `dist/sw.js` (generated: edit the source). The page and the built files
+  are always served from the stored build, never the page from the network: a new page would need files the old worker does not
+  have, which on weak Wi-Fi is a blank screen. Other origins and non-GET requests are never touched. A new version waits and
+  `UpdateNotice` offers it; it takes over by itself only once every tab was closed. So after a deploy an open or reopened phone
+  can run the old build for a while: **every migration must keep the previous client working.** Registered only in
+  production builds (`src/pwa/register.ts`, `AppUpdates`). The build version also covers `vercel.json`: a stored page keeps the headers it was stored with. Any
+  «reload to fix it» button must call `updates.apply()`, never a plain reload (that reopens the same build).
+- **Month report** («Μήνας» in «Ιστορικό»): `history/report.ts` (pure) builds it from `owner_list_closings` through
+  `summarizeDay`/`evaluateTotals`; `daysCsv`/`expensesCsv` are Excel files with formula-injection guarding. No server code.
+- **Settings.** Publishing always sends `maxExpenses` = `newShopConfig().maxExpenses` (30, the server maximum); there is no
+  control for it and a different stored value alone is not a change (`toPublish`). Text that is not a value (float, tare
+  grams) never reaches the draft and blocks publishing. «Αποβάρα» shows only for configs that have `tareItems`. The sections
+  are disabled while a publish is in flight.
+- **Channel and total ids never repeat** (`freshId`): the month report spans several configs and keys its columns by id, so a
+  reused id would add two different channels together.
+- **Owner session.** `OwnerApi.session()` answers `'offline'` when a stored session could not be checked (expired token, no
+  connection): the owner area then shows «Δεν υπάρχει σύνδεση», never the login. `signOut` removes the stored session itself when
+  auth-js returns an error, because auth-js keeps a session it cannot refresh.
+- **Unsaved corrections** are guarded by `useLeaveGuard` (owned by `ShopLayout`): every new way out of a shop screen must go
+  through `guard.leave`; hash changes and page close are intercepted; a successful save and «Φόρτωση νέας» never ask.
+- **Email links.** A failed code exchange can never be retried with the same code; `LinkErrorScreen` offers the login (signup)
+  or a new link (recovery). A pending invite resumes after a sign-in, a signup confirmation or a password reset.
+- **Printing.** `@media print` forces the light tokens. `.print-only` or an open sheet, when present, prints alone. A new fixed
+  bar or navigation element must be added to the hide list there.
+- **«Έξοδα»** gets its own line or column only when no shown total is already the expenses total (`expensesTotalId`).
+- **Database tests.** `npm run test:db` (also in CI) builds every migration on a local Postgres (`supabase/local/`), runs every
+  file of `supabase/tests` and then `races.mjs`: real sessions at once. A new lock or a new writer of a closing, device
+  or session needs a race there.
+
 ## Conventions
 - Code/comments English, UI Greek. Tests in `tests/`, importing real core functions.
-- `npm test`, `npm run typecheck` must pass before every commit.
+- `npm test`, `npm run typecheck` must pass before every commit; `npm run test:db` too when `supabase/` changes.
 
 ## DEV ONLY register
 | What | Where | Remove when |

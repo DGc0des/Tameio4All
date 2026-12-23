@@ -36,6 +36,22 @@ do $$ begin
   if current_setting('t.tok') !~ '^[0-9a-f]{64}$' then raise exception 'setup: sign-in failed'; end if;
 end $$;
 
+-- T0 today before anybody opened it: no live closing (null), nothing to show, and reading it opens nothing (L105)
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000a1","role":"authenticated","is_anonymous":false}', true);
+set local role authenticated;
+do $$
+declare r jsonb := public.owner_get_closing_day(current_setting('t.shop_a')::uuid, current_setting('t.bd')::date);
+begin
+  if r ->> 'today' is distinct from current_setting('t.bd') or r -> 'live_closing_no' is distinct from 'null'::jsonb
+     or r -> 'closings' is distinct from '[]'::jsonb then
+    raise exception 'T0 unopened today wrong: %', r;
+  end if;
+end $$;
+reset role;
+do $$ begin
+  if exists (select 1 from public.open_closings where shop_id = current_setting('t.shop_a')::uuid) then raise exception 'T0 reading opened a closing'; end if;
+end $$;
+
 -- Past days, written as the migration owner. Staff rows: ΜΑΡΙΑ on d1.
 insert into public.closings (shop_id, staff_id, device_user_id, config_id, business_date, inputs, idempotency_key, closing_no)
 select current_setting('t.shop_a')::uuid, current_setting('t.maria')::uuid, '00000000-0000-0000-0000-0000000000d1',

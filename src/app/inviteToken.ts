@@ -1,5 +1,5 @@
 import { GREEK_LOOKALIKES } from './joinKey';
-import { ROLE_LABEL, type MemberRole } from '../features/owner/model/roles';
+import { ROLE_ACCUSATIVE, type MemberRole } from '../features/owner/model/roles';
 
 /**
  * Invite token: 32 characters of the pairing alphabet, made only in SQL.
@@ -20,6 +20,7 @@ export function inviteLink(base: string, token: string): string {
 
 export function inviteMailto(email: string, shopNames: string[], role: MemberRole, link: string): string {
   const subject = 'Πρόσκληση στο Tameio4All';
-  const body = `Σε προσκαλώ ως ${ROLE_LABEL[role]} στο κατάστημα: ${shopNames.join(', ')}.\n\nΆνοιξε τον σύνδεσμο και συνδέσου με αυτό το email:\n${link}`;
+  const where = shopNames.length === 1 ? 'στο κατάστημα' : 'στα καταστήματα';
+  const body = `Σε προσκαλώ ως ${ROLE_ACCUSATIVE[role]} ${where}: ${shopNames.join(', ')}.\n\nΆνοιξε τον σύνδεσμο και συνδέσου με αυτό το email:\n${link}`;
   return `mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
 }

@@ -1,9 +1,15 @@
 ---
-updated: 2026-11-17
+updated: 2026-12-24
 ---
 # Session log
 
 Newest first. Back to [[index]].
+
+## 2026-12-24 — stage 7: PWA, month report, hardening (branch `stage-7-hardening`, not pushed)
+- Repeated scan → fix rounds over phone, owner area, SQL and every screen in a browser; IDs in `PROJECT_STATUS.md`.
+- `audit_fixes` applied to dev. `npm run test:db` builds the database locally and runs SQL tests + real races.
+- The service worker always opens its own build: every migration must keep the previous client working.
+- Next: real phones (iOS), a real invite/reset email, deploy. Details: `WORK_LOG_2026-12-24.md`.
 
 ## 2026-11-17 — stage 6 applied to dev
 - `shop_roles` and `office_names` applied to dev via the connector (re-created bodies checked against their latest

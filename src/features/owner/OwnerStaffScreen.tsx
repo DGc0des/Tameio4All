@@ -40,24 +40,33 @@ function StaffEditor({ api, person, now, role, onChanged }: { api: OwnerApi; per
     }
   };
 
-  const after = async (p: Promise<{ ok: boolean }>) => {
+  /** Opens or closes a form: neither its text (a typed PIN) nor its error outlives it. */
+  const show = (next: typeof mode, initial = '') => {
+    action.clear();
+    setText(initial);
+    setMode(next);
+  };
+  const afterForm = async (p: Promise<{ ok: boolean }>) => {
     if ((await p).ok) {
       setMode('view');
-      // A typed PIN shouldn't linger in state once it's been saved.
       setText('');
       onChanged();
     }
+  };
+  /** «Ενεργός» and «Ξεκλείδωμα» save on their own: a form open next to them stays. */
+  const after = async (p: Promise<{ ok: boolean }>) => {
+    if ((await p).ok) onChanged();
   };
   const saveName = (e: FormEvent) => {
     e.preventDefault();
     const n = checkName(text, STAFF_NAME_MAX);
     if (!n.ok) return action.fail(nameProblemMessage(n.problem, STAFF_NAME_MAX));
-    void after(action.run(() => api.updateStaff(person.id, { name: n.value })));
+    void afterForm(action.run(() => api.updateStaff(person.id, { name: n.value })));
   };
   const savePin = (e: FormEvent) => {
     e.preventDefault();
     if (!isPin(text)) return action.fail(PIN_HINT);
-    void after(action.run(() => api.setStaffPin(person.id, text)));
+    void afterForm(action.run(() => api.setStaffPin(person.id, text)));
   };
 
   return (
@@ -80,10 +89,10 @@ function StaffEditor({ api, person, now, role, onChanged }: { api: OwnerApi; per
               Ξεκλείδωμα
             </button>
           )}
-          <button type="button" className="choice" onClick={() => { setText(''); setMode('pin'); }}>
+          <button type="button" className="choice" onClick={() => show('pin')}>
             Αλλαγή PIN
           </button>
-          <button type="button" className="choice" onClick={() => { setText(person.name); setMode('rename'); }}>
+          <button type="button" className="choice" onClick={() => show('rename', person.name)}>
             Μετονομασία
           </button>
           {can(role, 'eraseStaff') && (
@@ -112,25 +121,28 @@ function StaffEditor({ api, person, now, role, onChanged }: { api: OwnerApi; per
       )}
       {mode === 'rename' && (
         <form className="row" onSubmit={saveName} noValidate>
-          <input className="field text" aria-label={`Νέο όνομα ${person.name}`} value={text} onChange={(e) => setText(e.target.value)} />
+          <input className="field text" aria-label={`Νέο όνομα ${person.name}`} placeholder="Όνομα" value={text} onChange={(e) => setText(e.target.value)} />
           <button type="submit" className="btn btn-primary" aria-label="Αποθήκευση ονόματος" disabled={action.busy}>
             OK
           </button>
-          <button type="button" className="btn btn-text" onClick={() => setMode('view')}>
+          <button type="button" className="btn btn-text" onClick={() => show('view')}>
             Άκυρο
           </button>
         </form>
       )}
       {mode === 'pin' && (
-        <form className="row" onSubmit={savePin} noValidate>
-          <input className="field" aria-label={`Νέο PIN ${person.name}`} type="password" inputMode="numeric" autoComplete="off" maxLength={PIN_LENGTH} value={text} onChange={(e) => setText(e.target.value)} />
-          <button type="submit" className="btn btn-primary" aria-label="Αποθήκευση PIN" disabled={action.busy}>
-            OK
-          </button>
-          <button type="button" className="btn btn-text" onClick={() => setMode('view')}>
-            Άκυρο
-          </button>
-        </form>
+        <>
+          <form className="row" onSubmit={savePin} noValidate>
+            <input className="field" aria-label={`Νέο PIN ${person.name}`} placeholder="Νέο PIN" type="password" inputMode="numeric" autoComplete="off" maxLength={PIN_LENGTH} value={text} onChange={(e) => setText(e.target.value)} />
+            <button type="submit" className="btn btn-primary" aria-label="Αποθήκευση PIN" disabled={action.busy}>
+              OK
+            </button>
+            <button type="button" className="btn btn-text" onClick={() => show('view')}>
+              Άκυρο
+            </button>
+          </form>
+          <p className="row-hint">Θα αποσυνδεθεί από το ταμείο και θα ξαναμπεί με το νέο PIN.</p>
+        </>
       )}
       <ErrorText state={action.state} />
     </fieldset>

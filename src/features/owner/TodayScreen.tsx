@@ -80,6 +80,10 @@ export function TodayScreen({ api, shopId, store, now, me, newId = randomId }: T
     setToast(state.notice);
     clearNotice();
   }, [state.notice, clearNotice]);
+  // A save error belongs to the changes it was about: gone once they are submitted or another closing is live.
+  const unsaved = snapshot !== null && changedSinceSubmit(snapshot);
+  const closingNo = snapshot?.closingNo ?? null;
+  useEffect(() => setSaveError(null), [unsaved, closingNo]);
   useEffect(() => {
     if (toast === null) return;
     const timer = setTimeout(() => setToast(null), 2500);
@@ -182,6 +186,7 @@ export function TodayScreen({ api, shopId, store, now, me, newId = randomId }: T
         </Card>
       )}
       <LiveClosingView
+        key={`${snapshot.businessDate}:${snapshot.closingNo}`} // an open calculator belongs to the closing it was opened on
         config={config}
         draft={draft}
         derived={derived}

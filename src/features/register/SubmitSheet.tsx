@@ -44,7 +44,10 @@ export function SubmitSheet({ config, configId, draft, derived, revision, closin
   // live closing again until the next tap takes a new snapshot.
   const [snapshot, setSnapshot] = useState(() => ({ draft, derived, revision, closingNo, configId }));
   const [following, setFollowing] = useState(false);
-  const shown = following ? { draft, derived, revision, closingNo, configId } : snapshot;
+  // The closing itself ended meanwhile (the next one started, or the day changed): never follow onto the new one, a
+  // tap would submit it, empty. The sheet keeps the old numbers and can only be closed.
+  const moved = following && (closingNo !== snapshot.closingNo || draft.businessDate !== snapshot.draft.businessDate);
+  const shown = following && !moved ? { draft, derived, revision, closingNo, configId } : snapshot;
   const cardRef = useRef<HTMLDivElement>(null);
   const [submitted, setSubmitted] = useState(false);
   const [photo, setPhoto] = useState<File | null>(null);
@@ -67,11 +70,12 @@ export function SubmitSheet({ config, configId, draft, derived, revision, closin
     inFlight.current = false;
     setBusy(false);
     if (!r.ok) {
-      if (r.error.code === 'draft_changed' || r.error.code === 'wrong_closing') {
+      if (r.error.code === 'draft_changed') {
         // The register resyncs; the sheet follows the live closing so the cashier reviews it.
         setFollowing(true);
-        setMessage(r.error.code === 'draft_changed' ? DRAFT_CHANGED_MESSAGE : deviceErrorMessage(r.error));
+        setMessage(DRAFT_CHANGED_MESSAGE);
       } else {
+        // `wrong_closing` too, for a moment: the register closes this sheet.
         setMessage(deviceErrorMessage(r.error));
       }
       return;
@@ -93,12 +97,12 @@ export function SubmitSheet({ config, configId, draft, derived, revision, closin
       <div ref={cardRef}>
         <ShareCard config={config} draft={shown.draft} derived={shown.derived} closingNo={shown.closingNo} closingsPlanned={closingsPlanned} />
       </div>
-      {message !== null && (
+      {(moved || message !== null) && (
         <p className="status-warn" role="alert">
-          {message}
+          {moved ? deviceErrorMessage({ code: closingNo !== snapshot.closingNo ? 'wrong_closing' : 'wrong_day' }) : message}
         </p>
       )}
-      {following && blocked !== null && (
+      {following && !moved && blocked !== null && (
         <p className="status-warn" role="status">
           {blocked}
         </p>
@@ -118,7 +122,7 @@ export function SubmitSheet({ config, configId, draft, derived, revision, closin
             </button>
           </>
         ) : (
-          <button type="button" className="btn btn-primary" disabled={busy || (following && blocked !== null)} onClick={() => void submit()}>
+          <button type="button" className="btn btn-primary" disabled={busy || moved || (following && blocked !== null)} onClick={() => void submit()}>
             Υποβολή
           </button>
         )}

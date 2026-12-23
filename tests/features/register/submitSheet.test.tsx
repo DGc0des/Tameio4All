@@ -98,6 +98,20 @@ describe('SubmitSheet', () => {
     expect(sent).not.toBe(undefined);
   });
 
+  it('after draft_changed, a closing that is over is never followed onto the next one', async () => {
+    const onSubmit = vi.fn<SubmitFn>().mockResolvedValue({ ok: false, error: { code: 'draft_changed', revision: 8 } });
+    const props = { config: cfg, configId: 'cfg-1', closingsPlanned: 2, blocked: null, onSubmit, onShare: async () => 'shared' as const, onClose: vi.fn() };
+    const { rerender } = render(<SubmitSheet {...props} draft={d} derived={derived} revision={7} closingNo={1} />);
+    await tapSubmit();
+    const empty = newDraft('2026-09-28');
+    rerender(<SubmitSheet {...props} draft={empty} derived={deriveClosing(cfg, empty)} revision={0} closingNo={2} />);
+    expect(document.querySelector('.share-card')!.textContent).toContain('1ο κλείσιμο');
+    expect(screen.getByRole('alert').textContent).toBe('Ξεκίνησε νέο κλείσιμο. Το ταμείο ανανεώθηκε.');
+    expect((within(screen.getByRole('dialog')).getByRole('button', { name: 'Υποβολή' }) as HTMLButtonElement).disabled).toBe(true);
+    await tapSubmit();
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
   it('submits, then offers sharing and closing the sheet', async () => {
     const { onSubmit, onClose } = setup();
     await tapSubmit();

@@ -24,7 +24,8 @@ describe('invite token', () => {
     expect(m.startsWith('mailto:m%40test.gr?subject=')).toBe(true);
     const body = decodeURIComponent(m.split('&body=')[1] ?? '');
     expect(body).toContain('L');
-    expect(body).toContain('Λογιστής');
-    expect(body).toContain('Α, Β');
+    expect(body).toContain('Σε προσκαλώ ως λογιστή στα καταστήματα: Α, Β.');
+    const one = decodeURIComponent(inviteMailto('m@test.gr', ['Α'], 'manager', 'L').split('&body=')[1] ?? '');
+    expect(one).toContain('Σε προσκαλώ ως υπεύθυνο καταστήματος στο κατάστημα: Α.');
   });
 });

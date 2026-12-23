@@ -229,4 +229,105 @@ describe('SettingsScreen', () => {
     fireEvent.change(screen.getByLabelText('Γραμμάρια 1'), { target: { value: '99' } });
     expect(loadOwnerDraft(store, SHOP)?.config.tareItems).toEqual([{ name: 'Β', tareGrams: 99 }]);
   });
+
+  describe('text that is not a value blocks publishing', () => {
+    const float = () => screen.getByLabelText('Αρχικό ταμείο (€)') as HTMLInputElement;
+    const typeFloat = (v: string) => fireEvent.change(float(), { target: { value: v } });
+
+    it('a float typed with a thousands dot is never published nor kept as its typed prefix', async () => {
+      const store = start(fakeApi({ latestConfig: serverAt(3) }));
+      await screen.findByText(/Έκδοση 3/);
+      for (const v of ['2', '2.', '2.0', '2.00', '2.000']) typeFloat(v);
+      expect(float().value).toBe('2.000');
+      expect(screen.getByText(/χωρίς τελεία στις χιλιάδες/)).toBeTruthy();
+      expect(publishButton().disabled).toBe(true);
+      expect(screen.getByText('Διόρθωσε τα λάθη για να δημοσιεύσεις.')).toBeTruthy();
+      expect(loadOwnerDraft(store, SHOP)).toBeNull(); // back to the server's 1000 €: a reload shows no «2 €»
+      typeFloat('2000');
+      expect(publishButton().disabled).toBe(false);
+      expect(loadOwnerDraft(store, SHOP)?.config.floatCents).toBe(200000);
+    });
+
+    it('an invalid float returns to the last value left with a blur, other edits kept', async () => {
+      const store = start(fakeApi({ latestConfig: serverAt(3) }));
+      await screen.findByText(/Έκδοση 3/);
+      typeFloat('500');
+      fireEvent.blur(float());
+      fireEvent.change(screen.getByLabelText('Όνομα καναλιού WOLT'), { target: { value: 'WOLT 2' } });
+      for (const v of ['1', '1.5', '1.500']) typeFloat(v);
+      const config = loadOwnerDraft(store, SHOP)?.config;
+      expect(config?.floatCents).toBe(50000);
+      expect(config?.channels.some((c) => c.label === 'WOLT 2')).toBe(true);
+      expect(publishButton().disabled).toBe(true);
+    });
+
+    it('tare grams that are not a whole number block publishing; removing the row frees it', async () => {
+      const store = start(fakeApi({ latestConfig: serverAt(3) }));
+      await screen.findByText(/Έκδοση 3/);
+      typeFloat('500');
+      const grams = screen.getByLabelText('Γραμμάρια 5') as HTMLInputElement;
+      for (const v of ['1e3', '1.', '1.5']) {
+        fireEvent.change(grams, { target: { value: v } });
+        expect(publishButton().disabled).toBe(true);
+        expect(loadOwnerDraft(store, SHOP)?.config.tareItems[4]?.tareGrams).toBe(500);
+      }
+      fireEvent.click(screen.getByRole('button', { name: 'Αφαίρεση προϊόντος 5' }));
+      expect(publishButton().disabled).toBe(false);
+    });
+  });
+
+  it('«Αποβάρα» shows only for a config that already has products', async () => {
+    start(fakeApi({ latestConfig: serverAt(1) }));
+    await screen.findByText(/Έκδοση 1/);
+    expect(screen.getByRole('region', { name: 'Αποβάρα' })).toBeTruthy();
+    cleanup();
+    start(fakeApi({ latestConfig: serverAt(1, { ...jj(), tareItems: [] }) }));
+    await screen.findByText(/Έκδοση 1/);
+    expect(screen.queryByRole('region', { name: 'Αποβάρα' })).toBeNull();
+  });
+
+  it('while a publish is in flight nothing can be edited, so no edit is lost when it lands', async () => {
+    let settle: (r: Awaited<ReturnType<OwnerApi['publishConfig']>>) => void = () => {};
+    const store = start(fakeApi({ latestConfig: serverAt(3), publishConfig: vi.fn(() => new Promise<Awaited<ReturnType<OwnerApi['publishConfig']>>>((res) => { settle = res; })) }));
+    await screen.findByText(/Έκδοση 3/);
+    fireEvent.change(screen.getByLabelText('Αρχικό ταμείο (€)'), { target: { value: '500' } });
+    fireEvent.click(publishButton());
+    const name = screen.getByLabelText('Όνομα καναλιού WOLT') as HTMLInputElement;
+    expect(name.closest('fieldset[disabled]')).not.toBeNull();
+    fireEvent.change(name, { target: { value: 'ΑΛΛΟ' } });
+    expect(name.value).toBe('WOLT');
+    expect(loadOwnerDraft(store, SHOP)?.config.channels.some((c) => c.label === 'ΑΛΛΟ')).toBe(false);
+    settle({ ok: true, data: 4 });
+    expect(await screen.findByText(/Δημοσιεύτηκε η έκδοση 4/)).toBeTruthy();
+    expect(screen.getByLabelText('Όνομα καναλιού WOLT').closest('fieldset[disabled]')).toBeNull();
+  });
+
+  describe('the expense limit has no control: publishing sets the maximum', () => {
+    const published = (api: OwnerApi) => vi.mocked(api.publishConfig).mock.calls[0]![2];
+
+    it('an untouched config with 10 is not dirty; publishing another change sends 30 and is then clean', async () => {
+      const api = fakeApi({ latestConfig: serverAt(3), publishConfig: vi.fn(() => ok(4)) });
+      start(api);
+      await screen.findByText(/Έκδοση 3/);
+      expect(publishButton().disabled).toBe(true);
+      expect(screen.queryByText(/μη δημοσιευμένες αλλαγές/)).toBeNull();
+      fireEvent.change(screen.getByLabelText('Αρχικό ταμείο (€)'), { target: { value: '500' } });
+      fireEvent.click(publishButton());
+      await screen.findByText(/Δημοσιεύτηκε η έκδοση 4/);
+      expect(published(api)).toEqual({ ...jj(), floatCents: 50000, maxExpenses: 30 });
+      expect(publishButton().disabled).toBe(true);
+      expect(screen.queryByText(/μη δημοσιευμένες αλλαγές/)).toBeNull();
+    });
+
+    it('a stored config whose limit is out of range is not stuck on an error without a control', async () => {
+      const api = fakeApi({ latestConfig: serverAt(3, { ...jj(), maxExpenses: 99 }), publishConfig: vi.fn(() => ok(4)) });
+      start(api);
+      await screen.findByText(/Έκδοση 3/);
+      fireEvent.change(screen.getByLabelText('Αρχικό ταμείο (€)'), { target: { value: '500' } });
+      expect(publishButton().disabled).toBe(false);
+      fireEvent.click(publishButton());
+      await screen.findByText(/Δημοσιεύτηκε η έκδοση 4/);
+      expect(published(api).maxExpenses).toBe(30);
+    });
+  });
 });

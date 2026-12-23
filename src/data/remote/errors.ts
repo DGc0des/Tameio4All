@@ -20,6 +20,7 @@ export type OwnerError =
   | { code: 'bad_range' }
   | { code: 'draft_changed' }
   | { code: 'bad_closing_plan' }
+  | { code: 'bad_day_change_time' }
   | { code: 'wrong_closing' }
   | { code: 'too_many_shops' }
   | { code: 'too_many_staff' }
@@ -38,6 +39,7 @@ export type OwnerError =
   | { code: 'email_not_confirmed' }
   | { code: 'email_taken' }
   | { code: 'weak_password' }
+  | { code: 'same_password' }
   | { code: 'rate_limited' }
   | { code: 'link_invalid' }
   | { code: 'session_expired' }
@@ -62,7 +64,7 @@ export function mapError(err: unknown): OwnerError {
   }
   if (message === 'closing_changed') return { code: 'closing_changed', currentId: null };
   if (message === 'bad_inputs' || message === 'config_mismatch' || message === 'no_closing_day' || message === 'idempotency_conflict' || message === 'bad_range' || message === 'draft_changed'
-      || message === 'bad_closing_plan' || message === 'wrong_closing') {
+      || message === 'bad_closing_plan' || message === 'bad_day_change_time' || message === 'wrong_closing') {
     return { code: message };
   }
   if (message === 'not_owner' || message === 'staff_name_taken' || message === 'bad_pin_format' || message === 'bad_config' || message === 'bad_field' || message === 'too_many_expenses' || message === 'wrong_day'
@@ -96,6 +98,8 @@ export function mapError(err: unknown): OwnerError {
       return { code: 'email_taken' };
     case 'weak_password':
       return { code: 'weak_password' };
+    case 'same_password':
+      return { code: 'same_password' };
     case 'over_email_send_rate_limit':
     case 'over_request_rate_limit':
       return { code: 'rate_limited' };

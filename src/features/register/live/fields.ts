@@ -133,6 +133,13 @@ export const sameClosing = (
   b: { businessDate: string; closingNo: number },
 ): boolean => a.businessDate === b.businessDate && a.closingNo === b.closingNo;
 
+/** The later of two submits of one closing: a load answered before a submit must not undo its broadcast. */
+export function laterSubmit(a: SubmitInfo | null, b: SubmitInfo | null): SubmitInfo | null {
+  if (a === null || b === null) return a ?? b;
+  if (a.revision !== undefined && b.revision !== undefined && a.revision !== b.revision) return a.revision > b.revision ? a : b;
+  return Date.parse(b.at) > Date.parse(a.at) ? b : a;
+}
+
 /** Someone changed the live closing after its last Υποβολή (unknown for an old submit without a revision). */
 export const changedSinceSubmit = (s: Snapshot): boolean =>
   s.lastSubmit !== null && s.lastSubmit.revision !== undefined && s.revision > s.lastSubmit.revision;
@@ -161,4 +168,10 @@ export interface PendingEdit {
   baseVersion: number | null;
   queuedOffline: boolean;
   seq: number;
+}
+
+/** How many boxes hold edits that have not reached the server; an expense line with its description and amount is one. */
+export function unsentBoxes(pending: readonly PendingEdit[], snapshot: Snapshot | null): number {
+  const mine = snapshot === null ? pending : pending.filter((p) => sameClosing(p, snapshot));
+  return new Set(mine.map((p) => (p.key.startsWith('e:') ? p.key.replace(/:[da]$/, '') : p.key))).size;
 }

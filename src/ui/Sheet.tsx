@@ -8,6 +8,13 @@ interface Props {
   children: ReactNode;
 }
 
+/** Open sheets. While there is one, the page behind (#root) is inert: Tab and screen readers stay in the sheet. */
+let openSheets = 0;
+function holdPage(delta: 1 | -1) {
+  openSheets += delta;
+  document.getElementById('root')?.toggleAttribute('inert', openSheets > 0);
+}
+
 /**
  * Bottom sheet over the page. Escape or a tap on the dimmed backdrop closes it.
  * Rendered into <body> through a portal: glass cards use backdrop-filter, which would otherwise
@@ -27,7 +34,9 @@ export function Sheet({ title, subtitle, onClose, children }: Props) {
   useEffect(() => {
     const previouslyFocused = document.activeElement;
     dialogRef.current?.focus();
+    holdPage(1);
     return () => {
+      holdPage(-1); // before the focus goes back: nothing inside an inert page can take it
       if (previouslyFocused instanceof HTMLElement && document.body.contains(previouslyFocused)) {
         previouslyFocused.focus();
       }

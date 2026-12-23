@@ -97,7 +97,7 @@ export function ClosingPlanCard({ api, shopId }: Props) {
         <span className="row-label">Κλεισίματα</span>
         <button
           type="button"
-          className="btn"
+          className="choice"
           aria-label="Λιγότερα κλεισίματα"
           disabled={count <= 1}
           onClick={() => edit(() => setCount((n) => Math.max(1, n - 1)))}
@@ -109,7 +109,7 @@ export function ClosingPlanCard({ api, shopId }: Props) {
         </span>
         <button
           type="button"
-          className="btn"
+          className="choice"
           aria-label="Περισσότερα κλεισίματα"
           disabled={count >= MAX_CLOSINGS_PER_DAY}
           onClick={() => edit(() => setCount((n) => Math.min(MAX_CLOSINGS_PER_DAY, n + 1)))}
@@ -139,7 +139,7 @@ export function ClosingPlanCard({ api, shopId }: Props) {
       <button type="button" className="btn btn-primary" disabled={unchanged || save.busy} onClick={() => void onSave()}>
         Αποθήκευση
       </button>
-      {justSaved && <p className="row-hint">Αποθηκεύτηκε. Μια ημέρα που έχει ήδη ξεκινήσει μένει όπως ξεκίνησε.</p>}
+      {justSaved && unchanged && <p className="row-hint">Αποθηκεύτηκε. Μια ημέρα που έχει ήδη ξεκινήσει μένει όπως ξεκίνησε.</p>}
       <ErrorText state={save.state} />
     </Card>
   );

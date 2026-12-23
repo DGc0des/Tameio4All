@@ -14,12 +14,12 @@ const OWNER_ERRORS: Record<OwnerError['code'], OwnerError> = {
   staff_name_taken: { code: 'staff_name_taken' }, bad_pin_format: { code: 'bad_pin_format' }, bad_config: { code: 'bad_config' },
   bad_field: { code: 'bad_field' }, too_many_expenses: { code: 'too_many_expenses' }, wrong_day: { code: 'wrong_day' },
   bad_name: { code: 'bad_name' }, invalid_credentials: { code: 'invalid_credentials' }, email_not_confirmed: { code: 'email_not_confirmed' },
-  email_taken: { code: 'email_taken' }, weak_password: { code: 'weak_password' }, rate_limited: { code: 'rate_limited' },
+  email_taken: { code: 'email_taken' }, weak_password: { code: 'weak_password' }, same_password: { code: 'same_password' }, rate_limited: { code: 'rate_limited' },
   link_invalid: { code: 'link_invalid' }, session_expired: { code: 'session_expired' }, network: { code: 'network' },
   closing_changed: { code: 'closing_changed', currentId: null }, bad_inputs: { code: 'bad_inputs' },
   config_mismatch: { code: 'config_mismatch' }, no_closing_day: { code: 'no_closing_day' },
   idempotency_conflict: { code: 'idempotency_conflict' }, bad_range: { code: 'bad_range' },
-  draft_changed: { code: 'draft_changed' }, bad_closing_plan: { code: 'bad_closing_plan' }, wrong_closing: { code: 'wrong_closing' },
+  draft_changed: { code: 'draft_changed' }, bad_closing_plan: { code: 'bad_closing_plan' }, bad_day_change_time: { code: 'bad_day_change_time' }, wrong_closing: { code: 'wrong_closing' },
   too_many_shops: { code: 'too_many_shops' }, too_many_staff: { code: 'too_many_staff' }, too_many_versions: { code: 'too_many_versions' },
   confirm_mismatch: { code: 'confirm_mismatch' },
   too_many_members: { code: 'too_many_members' }, already_member: { code: 'already_member' }, already_owner: { code: 'already_owner' },
@@ -66,6 +66,7 @@ describe('messages', () => {
   });
 
   it('words the closing plan errors', () => {
+    expect(ownerErrorMessage({ code: 'bad_day_change_time' })).toBe('Διάλεξε ώρα από 00:00 έως 23:59.');
     expect(ownerErrorMessage({ code: 'bad_closing_plan' })).toBe('Τα κλεισίματα ανά ημέρα πρέπει να είναι από 1 έως 6.');
     expect(ownerErrorMessage({ code: 'wrong_closing' })).toBe('Ξεκίνησε νέο κλείσιμο. Η οθόνη ανανεώθηκε.');
   });

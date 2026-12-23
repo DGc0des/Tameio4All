@@ -317,8 +317,8 @@ describe('TodayScreen', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Καταχώρηση αλλαγών' }));
       await waitFor(() => expect(saveClosing).toHaveBeenCalledTimes(1));
       await waitFor(() => expect(api.todayClosing).toHaveBeenCalledTimes(3));
-      // A newer submit arrives on the channel (revision 1 < snapshot revision 4, so the card stays).
-      act(() => channels[0]!.emitSubmitted({ closingId: 'v3', staffName: 'ΜΑΡΙΑ', at: '2026-11-07T20:40:00Z', revision: 1 } as Parameters<FakeLive['emitSubmitted']>[0]));
+      // A newer submit arrives on the channel (revision 3 < snapshot revision 4, so the card stays).
+      act(() => channels[0]!.emitSubmitted({ closingId: 'v3', staffName: 'ΜΑΡΙΑ', at: '2026-11-07T20:40:00Z', revision: 3 } as Parameters<FakeLive['emitSubmitted']>[0]));
       await act(async () => { await Promise.resolve(); });
       fireEvent.click(screen.getByRole('button', { name: 'Καταχώρηση αλλαγών' }));
       await waitFor(() => expect(saveClosing).toHaveBeenCalledTimes(2));
@@ -376,6 +376,22 @@ describe('TodayScreen', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Καταχώρηση αλλαγών' }));
       expect((await screen.findByRole('alert')).textContent).toBe(ownerErrorMessage({ code: 'draft_changed' }));
       await waitFor(() => expect(api.todayClosing).toHaveBeenCalledTimes(3));
+    });
+
+    it('a save error does not come back after a newer submit covered the changes', async () => {
+      const saveClosing = vi.fn(() => fail<{ closingId: string; repeat: boolean }>({ code: 'network' }));
+      let now = submitted(4, 3);
+      const { api, channels } = setup({ todayClosing: vi.fn(() => ok(now)), saveClosing });
+      await loaded();
+      await goLive(channels, api);
+      fireEvent.click(screen.getByRole('button', { name: 'Καταχώρηση αλλαγών' }));
+      await screen.findByRole('alert');
+      now = submitted(4, 4);
+      act(() => channels[0]!.emitSubmitted({ closingId: 'v3', staffName: 'ΜΑΡΙΑ', at: '2026-11-07T20:40:00Z', revision: 4 } as Parameters<FakeLive['emitSubmitted']>[0]));
+      await waitFor(() => expect(screen.queryByRole('button', { name: 'Καταχώρηση αλλαγών' })).toBeNull());
+      act(() => channels[0]!.emitField({ ...FIELD, revision: 5, businessDate: '2026-11-07' }));
+      await screen.findByRole('button', { name: 'Καταχώρηση αλλαγών' });
+      expect(screen.queryByRole('alert')).toBeNull();
     });
   });
 

@@ -73,18 +73,63 @@ describe('gateReducer — loading', () => {
 });
 
 describe('gateReducer — retry', () => {
-  it('offline states and load_error → loading', () => {
+  it('a screen with nothing to lose (no cache, load error) → loading', () => {
     expect(gateReducer({ s: 'offline_no_cache' }, { t: 'retry' })).toEqual(loading);
-    expect(gateReducer({ ...ready, offline: true }, { t: 'retry' })).toEqual(loading);
-    expect(gateReducer({ ...signedOut, offline: true }, { t: 'retry' })).toEqual(loading);
     expect(gateReducer({ s: 'load_error', error: { code: 'unknown', detail: 'x' } }, { t: 'retry' })).toEqual(loading);
   });
 
-  it('is ignored when online or in any other state', () => {
+  it('is ignored in any other state: an offline register / sign-in is re-checked without leaving the screen', () => {
     const unpaired: Gate = { s: 'unpaired', notice: null };
-    for (const g of [ready, signedOut, unpaired, loading, { s: 'unconfigured' } as Gate]) {
+    for (const g of [ready, signedOut, { ...ready, offline: true }, { ...signedOut, offline: true }, unpaired, loading, { s: 'unconfigured' } as Gate]) {
       expect(gateReducer(g, { t: 'retry' })).toBe(g);
     }
+  });
+});
+
+describe('gateReducer — a load that answers while the phone is offline', () => {
+  const offReady: Gate = { ...ready, offline: true };
+  const offOut: Gate = { ...signedOut, offline: true };
+
+  it('loaded: back online in place, or wherever the answer leads', () => {
+    expect(gateReducer(offReady, { t: 'loaded', ctx, stored: session })).toEqual(ready);
+    expect(gateReducer(offOut, { t: 'loaded', ctx, stored: null })).toEqual(signedOut);
+    const today = { ...ctx, businessDate: '2026-11-08' };
+    expect(gateReducer(offReady, { t: 'loaded', ctx: today, stored: session })).toEqual({ s: 'signed_out', ctx: today, offline: false });
+    expect(gateReducer(offReady, { t: 'loaded', ctx: null, stored: null })).toEqual({ s: 'unpaired', notice: null });
+    expect(gateReducer({ s: 'offline_no_cache' }, { t: 'loaded', ctx, stored: session })).toEqual(ready);
+  });
+
+  it('a definite refusal still leaves the store; anything undecided changes nothing', () => {
+    for (const code of ['not_a_device', 'device_revoked', 'invalid_code'] as const) {
+      expect(gateReducer(offReady, { t: 'load_failed', error: { code }, cached: ctx, stored: session }).s).toBe('unpaired');
+    }
+    for (const error of [{ code: 'network' }, { code: 'unknown', detail: 'boom' }] as const) {
+      expect(gateReducer(offReady, { t: 'load_failed', error, cached: ctx, stored: session })).toBe(offReady);
+      expect(gateReducer(offOut, { t: 'load_failed', error, cached: ctx, stored: null })).toBe(offOut);
+    }
+  });
+
+  it('is ignored by a gate that is not waiting for one', () => {
+    const unpaired: Gate = { s: 'unpaired', notice: null };
+    for (const g of [ready, signedOut, unpaired]) {
+      expect(gateReducer(g, { t: 'loaded', ctx, stored: session })).toBe(g);
+      expect(gateReducer(g, { t: 'load_failed', error: { code: 'network' }, cached: ctx, stored: session })).toBe(g);
+    }
+  });
+});
+
+describe('gateReducer — slow load', () => {
+  it('opens the cached register only for a stored session that matches it', () => {
+    expect(gateReducer(loading, { t: 'slow', cached: ctx, stored: session })).toEqual({ ...ready, offline: true });
+    expect(gateReducer(loading, { t: 'slow', cached: ctx, stored: null })).toBe(loading);
+    expect(gateReducer(loading, { t: 'slow', cached: null, stored: session })).toBe(loading);
+    expect(gateReducer(loading, { t: 'slow', cached: ctx, stored: { ...session, businessDate: '2026-11-06' } })).toBe(loading);
+  });
+
+  it('not after the server said «not in a store», and not outside loading', () => {
+    const refused: Gate = { s: 'loading', notice: 'x' };
+    expect(gateReducer(refused, { t: 'slow', cached: ctx, stored: session })).toBe(refused);
+    expect(gateReducer(signedOut, { t: 'slow', cached: ctx, stored: session })).toBe(signedOut);
   });
 });
 

@@ -5,7 +5,7 @@ import type { DResult, DeviceError } from '../../../data/remote/deviceApi';
 import type { LiveChannel, LiveFieldEvent, LiveHandlers, LiveStatus } from '../../../data/remote/live';
 import { deviceErrorMessage } from '../../phone/model/messages';
 import type { Draft } from '../draft';
-import { isFieldKey, isFieldValue, sameClosing, type FieldAck, type FieldKey, type PendingEdit, type ServerField, type Snapshot } from './fields';
+import { isFieldKey, isFieldValue, laterSubmit, sameClosing, type FieldAck, type FieldKey, type PendingEdit, type ServerField, type Snapshot } from './fields';
 import { applyServerField, draftFromFields, fieldLabel, revisionGap } from './merge';
 
 /**
@@ -24,7 +24,8 @@ import { applyServerField, draftFromFields, fieldLabel, revisionGap } from './me
  *   connecting/offline resyncs before anything is sent.
  * - An edit made while not live is `queuedOffline` with `baseVersion` = the snapshot's version of that key
  *   (0 when absent: the server compares against 0 for a missing row); online edits send `baseVersion: null`
- *   (last write to reach the server wins).
+ *   (last write to reach the server wins). When the engine leaves live, its still unsent online edits get a
+ *   base too (`withBases`): replayed later, they must not overwrite what someone else wrote meanwhile.
  * - The draft shows the pending value of a key (highest seq) over the snapshot until it is acknowledged,
  *   including while in flight; broadcasts only update the snapshot (older/equal versions are ignored).
  * - The queue is per author (`EngineState.author`: the cashier's staff id, or `office:<uid>` for an office-side person). The
@@ -42,6 +43,8 @@ import { applyServerField, draftFromFields, fieldLabel, revisionGap } from './me
 export const WRITE_DEBOUNCE_MS = 400;
 /** A network failure while the channel still reports live: retry (resync, then send) after this long. */
 export const NETWORK_RETRY_MS = 3000;
+/** A view left open reloads this often while it is visible (`refresh`): the day may have changed under it. */
+export const VIEW_REFRESH_MS = 10 * 60_000;
 /** Sign-out waits at most this long for the queue to drain before ending the staff session. */
 export const SIGN_OUT_DRAIN_MS = 3000;
 export const WRONG_DAY_NOTICE = 'Η ημέρα άλλαξε — οι αλλαγές εκτός σύνδεσης δεν αποθηκεύτηκαν';
@@ -166,6 +169,18 @@ export function reduceCommit(s: EngineState, key?: FieldKey): EngineState {
   return s.debouncing.includes(key) ? { ...s, debouncing: s.debouncing.filter((k) => k !== key) } : s;
 }
 
+/**
+ * The engine leaves live: every edit of this closing without a base version gets the snapshot's version of its
+ * key, so its replay follows the offline rule (a box changed meanwhile is `stale`: server value + notice). A write
+ * that did land although its answer was lost comes back `stale` with our own value, which counts as an ack.
+ */
+function withBases(s: EngineState): EngineState {
+  const snap = s.snapshot;
+  const unbased = (p: PendingEdit) => p.baseVersion === null && snap !== null && sameClosing(p, snap);
+  if (snap === null || !s.pending.some(unbased)) return s;
+  return { ...s, pending: s.pending.map((p) => (unbased(p) ? { ...p, baseVersion: versionOf(snap, p.key), queuedOffline: true } : p)) };
+}
+
 /** The next item to send, or null when the sender must wait. */
 export function nextToSend(s: EngineState): PendingEdit | null {
   const snap = s.snapshot;
@@ -178,7 +193,7 @@ export function reduceChannelStatus(s: EngineState, st: LiveStatus): { state: En
     if (s.channel === 'live') return { state: s, resync: false };
     return { state: { ...s, channel: 'live', fresh: false }, resync: true };
   }
-  return { state: { ...s, channel: st, fresh: false }, resync: false };
+  return { state: { ...withBases(s), channel: st, fresh: false }, resync: false };
 }
 
 /**
@@ -210,7 +225,7 @@ export function reduceLoaded(s: EngineState, loaded: Snapshot): EngineState {
     for (const [k, f] of Object.entries(old.fields)) {
       if (fields[k] === undefined || fields[k].version < f.version) fields[k] = f;
     }
-    snapshot = { ...loaded, fields, revision: Math.max(old.revision, loaded.revision), lastSubmit: loaded.lastSubmit ?? old.lastSubmit };
+    snapshot = { ...loaded, fields, revision: Math.max(old.revision, loaded.revision), lastSubmit: laterSubmit(loaded.lastSubmit, old.lastSubmit) };
   }
   const keep = s.pending.filter((p) => sameClosing(p, snapshot));
   const dropped = keep.length !== s.pending.length;
@@ -230,9 +245,9 @@ const NONE: Effect = { kind: 'none' };
 
 /** Errors the engine handles itself; any other code is fatal. */
 function failureEffect(s: EngineState, error: DeviceError): { state: EngineState; effect: Effect } {
-  if (error.code === 'network') return { state: { ...s, netDown: true }, effect: { kind: 'retry' } };
+  if (error.code === 'network') return { state: { ...withBases(s), netDown: true }, effect: { kind: 'retry' } };
   if (s.halted) return { state: s, effect: NONE };
-  return { state: { ...s, halted: true }, effect: { kind: 'fatal', error } };
+  return { state: { ...withBases(s), halted: true }, effect: { kind: 'fatal', error } };
 }
 
 export function reduceLoadFailed(s: EngineState, error: DeviceError): { state: EngineState; effect: Effect } {
@@ -356,6 +371,8 @@ export interface SyncEngine {
   flush(key?: FieldKey): void;
   focus(key: FieldKey | null): void;
   resync(): Promise<void>;
+  /** A resync for a view left open; nothing unless the engine is live (offline / halted have their own way back). */
+  refresh(): void;
   /**
    * Ends all typing (flush) and resolves true once nothing of the current day is queued or in flight;
    * false after `timeoutMs`, at once when nothing can be sent (offline / halted), or on dispose.
@@ -515,7 +532,7 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
             void resync();
             return;
           }
-          set({ ...s, snapshot: { ...s.snapshot, lastSubmit: info } });
+          set({ ...s, snapshot: { ...s.snapshot, lastSubmit: laterSubmit(info, s.snapshot.lastSubmit) } });
         },
         onClosingStarted() {
           if (disposed) return;
@@ -564,6 +581,9 @@ export function createSyncEngine(deps: EngineDeps): SyncEngine {
       channel?.setFocus(key);
     },
     resync,
+    refresh() {
+      if (!disposed && statusOf(s) === 'live') void resync();
+    },
     drain(timeoutMs) {
       if (disposed) return Promise.resolve(false);
       commit();

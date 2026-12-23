@@ -23,12 +23,12 @@ const type = (label: string, value: string) => fireEvent.change(screen.getByLabe
 describe('OwnerApp gate', () => {
   it('explains a missing server configuration', () => {
     start({ name: 'shops' }, null);
-    expect(screen.getByText(/VITE_SUPABASE_URL/)).toBeTruthy();
+    expect(screen.getByText(/δεν έχει ρυθμιστεί σωστά/)).toBeTruthy();
   });
 
   it('shows the login form in place of a protected route when signed out', async () => {
     start({ name: 'shops' }, signedOut());
-    expect(await screen.findByRole('heading', { name: 'Σύνδεση ιδιοκτήτη' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Σύνδεση' })).toBeTruthy();
   });
 
   it('sends a signed-in owner from the login route to the shops list', async () => {
@@ -44,7 +44,7 @@ describe('login', () => {
       .mockResolvedValue({ email: 'owner@test.gr', userId: 'owner-uid', anonymous: false });
     const api = signedOut({ session });
     const navigate = start({ name: 'login' }, api);
-    await screen.findByRole('heading', { name: 'Σύνδεση ιδιοκτήτη' });
+    await screen.findByRole('heading', { name: 'Σύνδεση' });
     type('Email', 'nope');
     type('Κωδικός', 'secret123');
     fireEvent.click(screen.getByRole('button', { name: 'Σύνδεση' }));
@@ -58,7 +58,7 @@ describe('login', () => {
 
   it('shows the server error and re-enables the button', async () => {
     start({ name: 'login' }, signedOut({ signIn: vi.fn(() => fail<void>({ code: 'invalid_credentials' })) }));
-    await screen.findByRole('heading', { name: 'Σύνδεση ιδιοκτήτη' });
+    await screen.findByRole('heading', { name: 'Σύνδεση' });
     type('Email', 'owner@test.gr');
     type('Κωδικός', 'wrongpass');
     fireEvent.click(screen.getByRole('button', { name: 'Σύνδεση' }));
@@ -92,7 +92,7 @@ describe('signup / forgot / reset', () => {
     type('Κωδικός', 'longenough');
     type('Επανάληψη κωδικού', 'longenough');
     fireEvent.click(screen.getByRole('button', { name: 'Δημιουργία λογαριασμού' }));
-    expect(await screen.findByText(/owner@test.gr/)).toBeTruthy();
+    expect((await screen.findByText(/owner@test.gr/)).textContent).toContain('Αν έχεις ήδη λογαριασμό με αυτό το email, συνδέσου.');
     expect(api.signUp).toHaveBeenCalledWith('owner@test.gr', 'longenough', 'https://tameio.app/?auth=signup');
   });
 
@@ -133,19 +133,45 @@ describe('email link redirect', () => {
     expect(onRedirectHandled).toHaveBeenCalled();
   });
 
-  it('link error: a failed exchange shows a way forward, not a spinner', async () => {
+  it('a signup link whose code fails: the email is most likely confirmed, so signing in comes first', async () => {
     const api = signedOut({ exchangeCode: vi.fn(() => fail<void>({ code: 'link_invalid' })) });
     const navigate = start({ name: 'shops' }, api, { redirect: { kind: 'signup', code: 'used' } });
+    expect(await screen.findByText('Το email σου μάλλον επιβεβαιώθηκε ήδη — συνδέσου με τον κωδικό σου.')).toBeTruthy();
+    const login = screen.getByRole('button', { name: 'Σύνδεση' });
+    expect(login.className).toContain('btn-primary');
+    fireEvent.click(login);
+    expect(navigate).toHaveBeenCalledWith({ name: 'login' });
+    expect(api.exchangeCode).toHaveBeenCalledTimes(1);
+  });
+
+  it('a recovery link whose code fails: a new link comes first', async () => {
+    const api = signedOut({ exchangeCode: vi.fn(() => fail<void>({ code: 'link_invalid' })) });
+    const navigate = start({ name: 'shops' }, api, { redirect: { kind: 'recovery', code: 'used' } });
     expect(await screen.findByText(/Ο σύνδεσμος δεν λειτούργησε/)).toBeTruthy();
     expect(screen.getByText(/στη συσκευή και τον browser/)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Νέος σύνδεσμος' }));
+    const resend = screen.getByRole('button', { name: 'Νέος σύνδεσμος' });
+    expect(resend.className).toContain('btn-primary');
+    fireEvent.click(resend);
     expect(navigate).toHaveBeenCalledWith({ name: 'forgot' });
-    expect(api.exchangeCode).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['signup', 'Σύνδεση', 'login'],
+    ['recovery', 'Νέος σύνδεσμος', 'forgot'],
+  ] as const)('no connection during a %s exchange says so and offers «%s» (the code cannot be used again)', async (kind, button, to) => {
+    const api = signedOut({ exchangeCode: vi.fn(() => fail<void>({ code: 'network' })) });
+    const navigate = start({ name: 'shops' }, api, { redirect: { kind, code: 'abc' } });
+    expect(await screen.findByText(/Δεν υπήρχε σύνδεση/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Ξανά' })).toBeNull();
+    const primary = screen.getByRole('button', { name: button });
+    expect(primary.className).toContain('btn-primary');
+    fireEvent.click(primary);
+    expect(navigate).toHaveBeenCalledWith({ name: to });
   });
 
   it('an error redirect (expired link) shows the same screen without calling the server', async () => {
     const api = signedOut();
-    start({ name: 'shops' }, api, { redirect: { kind: 'error', description: 'expired' } });
+    start({ name: 'shops' }, api, { redirect: { kind: 'error', link: 'signup', description: 'expired' } });
     expect(await screen.findByText(/Ο σύνδεσμος δεν λειτούργησε/)).toBeTruthy();
     expect(api.exchangeCode).not.toHaveBeenCalled();
   });
@@ -158,5 +184,44 @@ describe('sign out', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Αποσύνδεση' }));
     await waitFor(() => expect(navigate).toHaveBeenCalledWith({ name: 'login' }, { replace: true }));
     expect(api.signOut).toHaveBeenCalled();
+  });
+});
+
+describe('owner area without a connection', () => {
+  it('an expired session that cannot be checked shows «no connection», never the login, and recovers', async () => {
+    let answer: 'offline' | { email: string; userId: string; anonymous: boolean } = 'offline';
+    const onExit = vi.fn();
+    start({ name: 'shops' }, fakeApi({ session: vi.fn(() => Promise.resolve(answer)) }), { onExit });
+    expect(await screen.findByRole('heading', { name: 'Δεν υπάρχει σύνδεση' })).toBeTruthy();
+    expect(screen.queryByLabelText('Κωδικός')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Δοκίμασε ξανά' }));
+    expect(await screen.findByRole('heading', { name: 'Δεν υπάρχει σύνδεση' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '← Ταμείο' }));
+    expect(onExit).toHaveBeenCalled();
+    answer = { email: 'o@test.gr', userId: 'u', anonymous: false };
+    fireEvent(window, new Event('online'));
+    expect(await screen.findByRole('heading', { name: 'Καταστήματα' })).toBeTruthy();
+  });
+
+  it('asks again by itself while the connection is missing', async () => {
+    let answer: 'offline' | null = 'offline';
+    const api = fakeApi({ session: vi.fn(() => Promise.resolve(answer)) });
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      start({ name: 'shops' }, api);
+      await screen.findByRole('heading', { name: 'Δεν υπάρχει σύνδεση' });
+      answer = null;
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(await screen.findByRole('heading', { name: 'Σύνδεση' })).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('the login leads back to the register', async () => {
+    const onExit = vi.fn();
+    start({ name: 'login' }, signedOut(), { onExit });
+    fireEvent.click(await screen.findByRole('button', { name: '← Ταμείο' }));
+    expect(onExit).toHaveBeenCalled();
   });
 });

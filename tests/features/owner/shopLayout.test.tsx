@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ShopTab } from '../../../src/app/router';
 import { savePending } from '../../../src/data/local/openClosing';
@@ -54,6 +54,19 @@ describe('ShopLayout by role', () => {
   it('an accountant on the staff tab is sent to «Ιστορικό»', async () => {
     const { navigate } = setup('accountant', 'staff');
     await waitFor(() => expect(navigate).toHaveBeenCalledWith({ name: 'shop', shopId: SHOP, tab: 'history' }, { replace: true }));
+  });
+});
+
+describe('ShopLayout rename', () => {
+  it('a name error does not outlive its form', async () => {
+    setup('owner', 'devices');
+    fireEvent.click(await screen.findByRole('button', { name: 'Μετονομασία καταστήματος' }));
+    fireEvent.change(screen.getByLabelText('Νέο όνομα καταστήματος'), { target: { value: ' ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Αποθήκευση ονόματος' }));
+    expect(screen.getByRole('alert')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Άκυρο' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Μετονομασία καταστήματος' }));
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });
 

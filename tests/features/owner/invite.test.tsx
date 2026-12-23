@@ -90,6 +90,19 @@ describe('InviteScreen', () => {
     expect(loadPendingInvite(store)).toBeNull();
   });
 
+  it('a load that failed for lack of connection can be retried; a dead invite cannot', async () => {
+    const inviteInfo = vi.fn().mockReturnValueOnce(fail<typeof info>({ code: 'network' })).mockReturnValue(ok(info));
+    const { store } = renderScreen(fakeApi({ inviteInfo }));
+    await screen.findByRole('alert');
+    fireEvent.click(screen.getByRole('button', { name: 'Ξανά' }));
+    expect(await screen.findByRole('button', { name: 'Αποδοχή' })).toBeTruthy();
+    expect(loadPendingInvite(store)).toBe(TOKEN);
+    cleanup();
+    renderScreen(fakeApi({ inviteInfo: vi.fn(() => fail<typeof info>({ code: 'invite_invalid' })) }));
+    await screen.findByRole('alert');
+    expect(screen.queryByRole('button', { name: 'Ξανά' })).toBeNull();
+  });
+
   it('rejects a missing token', () => {
     renderScreen(fakeApi(), null);
     expect(screen.getByText('Ο σύνδεσμος πρόσκλησης δεν είναι σωστός.')).toBeTruthy();
@@ -105,9 +118,31 @@ describe('OwnerApp invite route', () => {
 
   it('signed out: saves the token and shows login with signup offered', async () => {
     const { store } = start({ name: 'invite', token: TOKEN }, fakeApi({ session: vi.fn(() => Promise.resolve(null)) }));
-    expect(await screen.findByRole('heading', { name: 'Σύνδεση ιδιοκτήτη' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Σύνδεση' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Νέος λογαριασμός' })).toBeTruthy();
+    expect(screen.getByText(/Έχεις μια πρόσκληση/)).toBeTruthy();
     expect(loadPendingInvite(store)).toBe(TOKEN);
+  });
+
+  it.each(['login', 'signup'] as const)('the %s screen mentions a pending invite, and nothing without one', async (name) => {
+    const signedOut = () => fakeApi({ session: vi.fn(() => Promise.resolve(null)) });
+    const store = memoryStore();
+    savePendingInvite(store, TOKEN);
+    start({ name }, signedOut(), store);
+    expect(await screen.findByText(/Έχεις μια πρόσκληση/)).toBeTruthy();
+    cleanup();
+    start({ name }, signedOut());
+    await screen.findByLabelText('Email');
+    expect(screen.queryByText(/Έχεις μια πρόσκληση/)).toBeNull();
+  });
+
+  it('after a password reset, resumes the pending invite', async () => {
+    const store = memoryStore();
+    savePendingInvite(store, TOKEN);
+    const { navigate } = start({ name: 'reset' }, fakeApi(), store);
+    for (const label of ['Νέος κωδικός', 'Επανάληψη κωδικού']) fireEvent.change(await screen.findByLabelText(label), { target: { value: 'newpassword' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Αποθήκευση' }));
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith({ name: 'invite', token: TOKEN }, { replace: true }));
   });
 
   it('signed in: shows the invitation', async () => {
@@ -148,11 +183,28 @@ describe('OwnerApp invite route', () => {
   it('signed out on the invite route, then a password login: lands on the invitation', async () => {
     const api = loginApi();
     const { store } = start({ name: 'invite', token: TOKEN }, api);
-    await screen.findByRole('heading', { name: 'Σύνδεση ιδιοκτήτη' });
+    await screen.findByRole('heading', { name: 'Σύνδεση' });
     expect(loadPendingInvite(store)).toBe(TOKEN);
     signInThroughForm();
     expect(await screen.findByRole('button', { name: 'Αποδοχή' })).toBeTruthy();
     expect(api.inviteInfo).toHaveBeenCalledWith(TOKEN);
+  });
+
+  it.each([{ name: 'shop', shopId: 's1', tab: 'history' }, { name: 'new' }] as OwnerRoute[])('a stored invite, then a password login on a $name address: resumes the invite', async (route) => {
+    const store = memoryStore();
+    savePendingInvite(store, TOKEN);
+    const { navigate } = start(route, loginApi(), store);
+    await screen.findByText(/Έχεις μια πρόσκληση/);
+    signInThroughForm();
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith({ name: 'invite', token: TOKEN }, { replace: true }));
+  });
+
+  it('opening a shop address already signed in is not interrupted by a stored invite', async () => {
+    const store = memoryStore();
+    savePendingInvite(store, TOKEN);
+    const { navigate } = start({ name: 'new' }, fakeApi(), store);
+    await screen.findByLabelText('Όνομα καταστήματος');
+    expect(navigate).not.toHaveBeenCalled();
   });
 
   it('a stored invite, then a password login on the login route: resumes the invite', async () => {
@@ -160,7 +212,7 @@ describe('OwnerApp invite route', () => {
     const store = memoryStore();
     savePendingInvite(store, TOKEN);
     const { navigate } = start({ name: 'login' }, api, store);
-    await screen.findByRole('heading', { name: 'Σύνδεση ιδιοκτήτη' });
+    await screen.findByRole('heading', { name: 'Σύνδεση' });
     expect(navigate).not.toHaveBeenCalled();
     signInThroughForm();
     await waitFor(() => expect(navigate).toHaveBeenCalledWith({ name: 'invite', token: TOKEN }, { replace: true }));
@@ -186,7 +238,7 @@ describe('OwnerApp invite route', () => {
     const { navigate } = start({ name: 'invite', token: TOKEN }, api, store);
     fireEvent.click(await screen.findByRole('button', { name: 'Αποδοχή' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Σύνδεση με άλλο λογαριασμό' }));
-    expect(await screen.findByRole('heading', { name: 'Σύνδεση ιδιοκτήτη' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Σύνδεση' })).toBeTruthy();
     expect(api.signOut).toHaveBeenCalledTimes(1);
     expect(navigate).not.toHaveBeenCalled();
     expect(loadPendingInvite(store)).toBe(TOKEN);

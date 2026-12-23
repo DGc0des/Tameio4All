@@ -8,6 +8,8 @@ import {
 } from '../../src/data/remote/live';
 import { createOwnerApi } from '../../src/data/remote/owner';
 
+const ownerApi = (client: Parameters<typeof createOwnerApi>[0]) => createOwnerApi(client, () => {});
+
 const field = (key: string, over: Record<string, unknown> = {}) => ({
   key, value: { text: '5' }, version: 2, updated_by_name: 'ΜΑΡΙΑ', updated_at: '2026-11-07T10:00:00Z', ...over,
 });
@@ -19,7 +21,8 @@ const closing = (over: Record<string, unknown> = {}) => ({
 
 function rpcClient(reply: unknown) {
   const rpc = vi.fn(() => Promise.resolve({ data: reply, error: null }));
-  return { client: { rpc } as unknown as SupabaseClient, rpc };
+  const auth = { getSession: () => Promise.resolve({ data: { session: { user: { is_anonymous: true } } }, error: null }) };
+  return { client: { rpc, auth } as unknown as SupabaseClient, rpc };
 }
 
 describe('getOpenClosing / todayClosing', () => {
@@ -72,11 +75,11 @@ describe('getOpenClosing / todayClosing', () => {
 
   it('owner: calls owner_get_open_closing; not_owner raised is mapped', async () => {
     const s = rpcClient({ ok: true, closing: closing() });
-    const r = await createOwnerApi(s.client).todayClosing('shop1');
+    const r = await ownerApi(s.client).todayClosing('shop1');
     expect(s.rpc).toHaveBeenCalledWith('owner_get_open_closing', { p_shop_id: 'shop1' });
     expect(r.ok && r.data.revision).toBe(7);
     const client = { rpc: () => Promise.resolve({ data: null, error: { message: 'not_owner', code: 'P0001' } }) } as unknown as SupabaseClient;
-    expect(await createOwnerApi(client).todayClosing('s')).toEqual({ ok: false, error: { code: 'not_owner' } });
+    expect(await ownerApi(client).todayClosing('s')).toEqual({ ok: false, error: { code: 'not_owner' } });
   });
 });
 
@@ -152,15 +155,15 @@ describe('setField / setTodayField', () => {
 
   it('owner: stale is data, success carries version + revision, bad_field is an error', async () => {
     const stale = rpcClient({ ok: false, error: 'stale', current: { value: { text: '9' }, version: 4, updated_by_name: 'ΝΙΚΟΣ' } });
-    const r1 = await createOwnerApi(stale.client).setTodayField('shop1', '2026-11-07', 1, 'c:wolt', { text: '5' }, 2);
+    const r1 = await ownerApi(stale.client).setTodayField('shop1', '2026-11-07', 1, 'c:wolt', { text: '5' }, 2);
     expect(stale.rpc).toHaveBeenCalledWith('owner_set_closing_field', {
       p_shop_id: 'shop1', p_business_date: '2026-11-07', p_key: 'c:wolt', p_value: { text: '5' }, p_base_version: 2, p_closing_no: 1,
     });
     expect(r1).toEqual({ ok: true, data: { stale: { key: 'c:wolt', value: { text: '9' }, version: 4, updatedByName: 'ΝΙΚΟΣ', updatedAt: '' } } });
-    expect(await createOwnerApi(rpcClient({ ok: true, version: 1, revision: 2, value: { text: '1' } }).client).setTodayField('s', 'd', 1, 'c:a', {}, null)).toEqual({ ok: true, data: { version: 1, revision: 2, value: { text: '1' } } });
-    expect(await createOwnerApi(rpcClient({ ok: false, error: 'wrong_day' }).client).setTodayField('s', 'd', 1, 'c:a', {}, null)).toEqual({ ok: false, error: { code: 'wrong_day' } });
-    expect(await createOwnerApi(rpcClient({ ok: false, error: 'bad_field' }).client).setTodayField('s', 'd', 1, 'c:a', {}, null)).toEqual({ ok: false, error: { code: 'bad_field' } });
-    expect(await createOwnerApi(rpcClient({ ok: false, error: 'weird' }).client).setTodayField('s', 'd', 1, 'c:a', {}, null)).toEqual({ ok: false, error: { code: 'unknown', detail: 'weird' } });
+    expect(await ownerApi(rpcClient({ ok: true, version: 1, revision: 2, value: { text: '1' } }).client).setTodayField('s', 'd', 1, 'c:a', {}, null)).toEqual({ ok: true, data: { version: 1, revision: 2, value: { text: '1' } } });
+    expect(await ownerApi(rpcClient({ ok: false, error: 'wrong_day' }).client).setTodayField('s', 'd', 1, 'c:a', {}, null)).toEqual({ ok: false, error: { code: 'wrong_day' } });
+    expect(await ownerApi(rpcClient({ ok: false, error: 'bad_field' }).client).setTodayField('s', 'd', 1, 'c:a', {}, null)).toEqual({ ok: false, error: { code: 'bad_field' } });
+    expect(await ownerApi(rpcClient({ ok: false, error: 'weird' }).client).setTodayField('s', 'd', 1, 'c:a', {}, null)).toEqual({ ok: false, error: { code: 'unknown', detail: 'weird' } });
   });
 
   it('mapError knows the new owner codes', () => {
@@ -503,7 +506,7 @@ describe('openShopChannel presence throttle and server close', () => {
 
 describe('live delegation', () => {
   it('device and owner apis open the channel on the shared client', async () => {
-    for (const make of [createDeviceApi, createOwnerApi]) {
+    for (const make of [createDeviceApi, ownerApi]) {
       const c = channelClient();
       const live = make(c.client).live('shop9', { name: 'x' }, mkHandlers());
       await flush();

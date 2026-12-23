@@ -9,6 +9,9 @@ export const isMemberRole = (x: unknown): x is MemberRole => x === 'manager' || 
 
 export const ROLE_LABEL: Record<MemberRole, string> = { manager: 'Υπεύθυνος καταστήματος', accountant: 'Λογιστής' };
 
+/** After «ως» in a sentence that invites someone. */
+export const ROLE_ACCUSATIVE: Record<MemberRole, string> = { manager: 'υπεύθυνο καταστήματος', accountant: 'λογιστή' };
+
 const TABS: Record<ShopRole, readonly ShopTab[]> = {
   owner: ['today', 'history', 'settings', 'staff', 'devices'],
   manager: ['today', 'history', 'staff', 'devices'],
