@@ -96,17 +96,19 @@ function ReportBody({ report }: { report: MonthReport }) {
           <b>{formatEuro(t.cents)}</b>
         </div>
       ))}
-      <div className="tot">
-        <span>Έξοδα</span>
-        <span>{formatEuro(report.expensesCents)}</span>
-      </div>
+      {report.expensesTotalId === null && (
+        <div className="tot">
+          <span>Έξοδα</span>
+          <span>{formatEuro(report.expensesCents)}</span>
+        </div>
+      )}
       {report.channels.map((c) => (
         <div className="tot" key={c.id}>
           <span>{c.label}</span>
           <span>{formatEuro(c.cents)}</span>
         </div>
       ))}
-      <p className="notice-soft">{`Μετρήθηκαν ${count(report.counted, 'ημέρα', 'ημέρες')}.`}</p>
+      <p className="notice-soft">{`${report.counted === 1 ? 'Μετρήθηκε' : 'Μετρήθηκαν'} ${count(report.counted, 'ημέρα', 'ημέρες')}.`}</p>
       {missing > 0 && <p className="status-warn" role="note">{`${count(missing, 'ημέρα έχει', 'ημέρες έχουν')} κλεισίματα που λείπουν — μετρήθηκαν μόνο όσα υποβλήθηκαν.`}</p>}
       {unsubmitted > 0 && <p className="status-warn" role="note">{`${count(unsubmitted, 'ημέρα δεν υποβλήθηκε και δεν μετρήθηκε', 'ημέρες δεν υποβλήθηκαν και δεν μετρήθηκαν')}.`}</p>}
       {unreadable > 0 && <p className="status-warn" role="note">{`${count(unreadable, 'ημέρα δεν διαβάζεται και δεν μετρήθηκε', 'ημέρες δεν διαβάζονται και δεν μετρήθηκαν')}.`}</p>}

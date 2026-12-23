@@ -9,8 +9,8 @@ describe('auth redirect', () => {
 
   it('reports errors and missing codes', () => {
     expect(parseAuthRedirect('?auth=recovery&error=access_denied&error_description=Email+link+is+invalid+or+has+expired'))
-      .toEqual({ kind: 'error', description: 'Email link is invalid or has expired' });
-    expect(parseAuthRedirect('?auth=signup')).toEqual({ kind: 'error', description: 'missing code' });
+      .toEqual({ kind: 'error', link: 'recovery', description: 'Email link is invalid or has expired' });
+    expect(parseAuthRedirect('?auth=signup')).toEqual({ kind: 'error', link: 'signup', description: 'missing code' });
   });
 
   it('ignores unrelated query strings', () => {

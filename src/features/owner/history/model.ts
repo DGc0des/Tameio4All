@@ -17,7 +17,12 @@ export const OFFICE_NAME = 'Διαχείριση';
 export const UNKNOWN_AUTHOR = '—';
 
 export interface TotalLine { id: string; label: string; cents: Cents }
-export interface Summary { totals: TotalLine[]; expensesCents: Cents }
+export interface Summary {
+  totals: TotalLine[];
+  expensesCents: Cents;
+  /** The line of `totals` that is the expenses total itself; null: show the expenses on their own line. */
+  expensesTotalId: string | null;
+}
 
 export interface Breakdown {
   config: ShopConfig; inputs: ClosingInputs;
@@ -43,12 +48,19 @@ function lines(config: ShopConfig, totals: Record<string, Cents>, onlySummary: b
     .map((t) => ({ id: t.id, label: t.label, cents: totals[t.id] ?? 0 }));
 }
 
+/** The total shown in the summary that is exactly the expenses (its only term is +expenses): a separate «Έξοδα» would repeat it. */
+export function expensesTotalId(config: ShopConfig): string | null {
+  const isExpenses = (t: ShopConfig['totals'][number]): boolean =>
+    t.showInSummary && t.terms.length === 1 && t.terms[0]?.sign === 1 && t.terms[0].ref.kind === 'expenses';
+  return config.totals.find(isExpenses)?.id ?? null;
+}
+
 /** null when the config or the inputs cannot be read. Never throws. */
 export function summarizeInputs(config: unknown, inputs: unknown): Summary | null {
   const r = readable(config, inputs);
   if (r === null) return null;
   const totals = evaluateTotals(r.config, r.inputs);
-  return { totals: lines(r.config, totals, true), expensesCents: sumExpenses(r.inputs) };
+  return { totals: lines(r.config, totals, true), expensesCents: sumExpenses(r.inputs), expensesTotalId: expensesTotalId(r.config) };
 }
 
 /** The open closing as inputs, for showing an unsubmitted day. */
@@ -241,6 +253,7 @@ export function combineDay(mode: CashMode, results: readonly ClosingResult[]): S
   return {
     totals: head.totals.map((t, i) => ({ ...t, cents: summaries.reduce((sum, s) => sum + (s.totals[i]?.cents ?? 0), 0) })),
     expensesCents: summaries.reduce((sum, s) => sum + s.expensesCents, 0),
+    expensesTotalId: head.expensesTotalId, // one configId for all: the same total in every closing
   };
 }
 

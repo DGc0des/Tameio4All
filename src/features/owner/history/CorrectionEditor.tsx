@@ -9,6 +9,7 @@ import { Card } from '../../../ui/Card';
 import { Sheet } from '../../../ui/Sheet';
 import { deriveClosing, envelopeBlockReason } from '../../register/derive';
 import type { FieldKey, Snapshot } from '../../register/live/fields';
+import type { Draft } from '../../register/draft';
 import { draftFromFields } from '../../register/live/merge';
 import type { Presence } from '../../register/live/syncEngine';
 import { LiveClosingView } from '../../register/LiveClosingView';
@@ -30,6 +31,8 @@ export interface CorrectionEditorProps {
   /** «Φόρτωση νέας»: the parent refetches; the editor remounts on the new current. */
   onReload: () => void;
   onCancel: () => void;
+  /** Told whether something typed would be lost by leaving; `false` on unmount. Must be a stable function. */
+  onDirty: (dirty: boolean) => void;
   now: () => Date;
   newId?: () => string;
 }
@@ -42,8 +45,16 @@ const NO_PRESENCE: Presence = [];
 const NO_HISTORY: SupplierHistory = {};
 const noop = (): void => {};
 
+/** Everything typed, as text: an invalid box or a line without an amount is not in the inputs but would still be lost. */
+const typedText = (d: Draft): string =>
+  JSON.stringify([
+    Object.entries(d.entries).filter(([, b]) => b.text.trim() !== '').map(([k, b]) => [k, b.text.trim(), b.mode]).sort(),
+    Object.entries(d.channels).filter(([, t]) => t.trim() !== '').map(([k, t]) => [k, t.trim()]).sort(),
+    d.expenses.filter((e) => e.description.trim() !== '' || e.amountText.trim() !== '').map((e) => [e.id, e.description.trim(), e.amountText.trim()]),
+  ]);
+
 /** A past closing edited locally (nothing live, nothing sent per field) and saved as a new version. */
-export function CorrectionEditor({ api, shopId, base, expectedCurrentId, closingNo, onSaved, onReload, onCancel, now, newId = randomId }: CorrectionEditorProps) {
+export function CorrectionEditor({ api, shopId, base, expectedCurrentId, closingNo, onSaved, onReload, onCancel, onDirty, now, newId = randomId }: CorrectionEditorProps) {
   const config = isShopConfig(base.config) ? base.config : null;
   const [snapshot, setSnapshot] = useState(base);
   const [viewMode, setViewMode] = useState<EntryMode>('count');
@@ -78,6 +89,12 @@ export function CorrectionEditor({ api, shopId, base, expectedCurrentId, closing
     () => (config === null ? '' : JSON.stringify(deriveClosing(config, draftFromFields(base, [])).inputs)),
     [config, base],
   );
+
+  const baseText = useMemo(() => typedText(draftFromFields(base, [])), [base]);
+  const dirty = typedText(draft) !== baseText;
+  // Every edit reports again, so the guard is armed even after a confirmed exit that did not happen.
+  useEffect(() => onDirty(dirty), [dirty, draft, onDirty]);
+  useEffect(() => () => onDirty(false), [onDirty]);
 
   if (config === null || derived === null) {
     return (

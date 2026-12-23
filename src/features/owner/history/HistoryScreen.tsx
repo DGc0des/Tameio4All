@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { addDaysIso, formatDayMonthLongEl, formatTimeEl, formatWeekRangeEl, formatWeekdayEl, weekStartIso } from '../../../app/dates';
+import { addDaysIso, formatDayMonthLongEl, formatStampEl, formatTimeEl, formatWeekRangeEl, formatWeekdayEl, weekStartIso } from '../../../app/dates';
 import { closingsDoneLabel, missingClosingsLabel } from '../../../app/closingLabel';
 import { formatEuro } from '../../../core/money';
 import type { OwnerApi } from '../../../data/remote/ownerApi';
@@ -32,9 +32,11 @@ export interface HistoryScreenProps {
   initialRange?: HistoryRange | null;
   /** Called after a successful load with the shown week's Monday and Sunday. */
   onRangeLoaded?: (from: string, to: string) => void;
+  /** Whether today's «Σε εξέλιξη» card opens «Σήμερα» (a role without that tab gets an inert card). */
+  canOpenToday?: boolean;
 }
 
-export function HistoryScreen({ api, shopId, shopName = '', navigate, initialRange = null, onRangeLoaded }: HistoryScreenProps) {
+export function HistoryScreen({ api, shopId, shopName = '', navigate, initialRange = null, onRangeLoaded, canOpenToday = true }: HistoryScreenProps) {
   /** Only the mount-time value counts: later changes of the prop must not refetch or move the week. */
   const initial = useRef(initialRange);
   const reportRange = useRef(onRangeLoaded);
@@ -124,18 +126,18 @@ export function HistoryScreen({ api, shopId, shopName = '', navigate, initialRan
         </>
       )}
       {(load.status === 'ready' || (load.status === 'loading' && load.previous !== null)) && (
-        <WeekGrid shown={load.status === 'ready' ? load : load.previous!} dimmed={load.status === 'loading'} navigate={navigate} shopId={shopId} />
+        <WeekGrid shown={load.status === 'ready' ? load : load.previous!} dimmed={load.status === 'loading'} navigate={navigate} shopId={shopId} canOpenToday={canOpenToday} />
       )}
     </div>
   );
 }
 
 /** While the next week loads the previous cards stay (dimmed) so the page does not jump. */
-function WeekGrid({ shown, dimmed, navigate, shopId }: { shown: Shown; dimmed: boolean; navigate: OwnerNavigate; shopId: string }) {
+function WeekGrid({ shown, dimmed, navigate, shopId, canOpenToday }: { shown: Shown; dimmed: boolean; navigate: OwnerNavigate; shopId: string; canOpenToday: boolean }) {
   return (
     <div className={dimmed ? 'week-grid is-loading' : 'week-grid'} aria-busy={dimmed}>
       {weekCells(shown.list, shown.monday).map((cell) => (
-        <DayCard key={cell.date} cell={cell} list={shown.list} today={shown.list.today} navigate={navigate} shopId={shopId} />
+        <DayCard key={cell.date} cell={cell} list={shown.list} today={shown.list.today} navigate={navigate} shopId={shopId} canOpenToday={canOpenToday} />
       ))}
     </div>
   );
@@ -150,7 +152,7 @@ function summaryOf(cell: WeekCell, info: DaySummary | null): Summary | null {
   return last?.status === 'unsubmitted' ? summarizeOpen(last.open) : null;
 }
 
-function DayCard({ cell, list, today, navigate, shopId }: { cell: WeekCell; list: HistoryList; today: string; navigate: OwnerNavigate; shopId: string }) {
+function DayCard({ cell, list, today, navigate, shopId, canOpenToday }: { cell: WeekCell; list: HistoryList; today: string; navigate: OwnerNavigate; shopId: string; canOpenToday: boolean }) {
   const head = (
     <span className="week-head">
       <span className="week-day">
@@ -172,6 +174,14 @@ function DayCard({ cell, list, today, navigate, shopId }: { cell: WeekCell; list
 
   const open = () => navigate({ name: 'shop', shopId, tab: 'history', date: cell.date });
   if (cell.kind === 'in_progress') {
+    if (!canOpenToday) {
+      return (
+        <div className="week-card">
+          {head}
+          <span className="week-note">Σε εξέλιξη</span>
+        </div>
+      );
+    }
     return (
       <button type="button" className="week-card" onClick={() => navigate({ name: 'shop', shopId, tab: 'today' })}>
         {head}
@@ -195,6 +205,7 @@ function DayCard({ cell, list, today, navigate, shopId }: { cell: WeekCell; list
   const multi = day !== undefined && (day.closingsPlanned > 1 || day.closings.length > 1);
   const submittedEntries = day?.closings.flatMap((c) => (c.status === 'submitted' ? [c] : [])) ?? [];
   const latest = submittedEntries[submittedEntries.length - 1];
+  const corrected = submittedEntries.some((c) => c.current.kind === 'owner_correction');
   // A finished multi-closing day with closings never submitted (opened or never started) gets a warning.
   const missing = info !== null && multi ? missingClosings(cell.date, today, info) : 0;
   return (
@@ -210,18 +221,21 @@ function DayCard({ cell, list, today, navigate, shopId }: { cell: WeekCell; list
               <span>{formatEuro(t.cents)}</span>
             </span>
           ))}
-          <span className="week-line">
-            <span>Έξοδα</span>
-            <span>{formatEuro(summary.expensesCents)}</span>
-          </span>
+          {summary.expensesTotalId === null && (
+            <span className="week-line">
+              <span>Έξοδα</span>
+              <span>{formatEuro(summary.expensesCents)}</span>
+            </span>
+          )}
         </>
       )}
       {info !== null && multi && <span className="week-note">{closingsDoneLabel(info.done, info.planned)}</span>}
       <span className="week-foot">
         {latest !== undefined ? (
           <>
-            <span>{`${latest.current.authorName} · ${formatTimeEl(latest.current.createdAt)}`}</span>
-            {latest.current.kind === 'owner_correction' ? <span className="badge">διορθωμένο</span> : latest.versionCount > 1 ? <span className="badge">{latest.versionCount} υποβολές</span> : null}
+            {/* A correction may be made on a later day than the business day: it gets the full stamp. */}
+            <span>{`${latest.current.authorName} · ${latest.current.kind === 'owner_correction' ? formatStampEl(latest.current.createdAt) : formatTimeEl(latest.current.createdAt)}`}</span>
+            {corrected ? <span className="badge">διορθωμένο</span> : latest.versionCount > 1 ? <span className="badge">{latest.versionCount} υποβολές</span> : null}
             {missing > 0 && <span className="badge is-warn">{missingClosingsLabel(missing)}</span>}
           </>
         ) : (

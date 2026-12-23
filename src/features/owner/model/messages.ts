@@ -40,6 +40,8 @@ export function ownerErrorMessage(e: OwnerError): string {
       return 'Οι αριθμοί άλλαξαν μόλις τώρα — έλεγξέ τους και πάτα ξανά.';
     case 'bad_closing_plan':
       return 'Τα κλεισίματα ανά ημέρα πρέπει να είναι από 1 έως 6.';
+    case 'bad_day_change_time':
+      return 'Διάλεξε ώρα από 00:00 έως 23:59.';
     case 'wrong_closing':
       return 'Ξεκίνησε νέο κλείσιμο. Η οθόνη ανανεώθηκε.';
     case 'too_many_shops':
@@ -76,6 +78,8 @@ export function ownerErrorMessage(e: OwnerError): string {
       return 'Υπάρχει ήδη λογαριασμός με αυτό το email.';
     case 'weak_password':
       return 'Ο κωδικός είναι πολύ αδύναμος. Διάλεξε μεγαλύτερο.';
+    case 'same_password':
+      return 'Ο νέος κωδικός είναι ίδιος με τον παλιό. Διάλεξε άλλον.';
     case 'rate_limited':
       return 'Πολλές προσπάθειες. Δοκίμασε ξανά σε λίγα λεπτά.';
     case 'link_invalid':

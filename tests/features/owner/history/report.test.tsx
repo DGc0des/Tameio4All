@@ -101,6 +101,31 @@ describe('buildMonthReport', () => {
   });
 });
 
+describe('the expenses column', () => {
+  const noExpensesTotal = (): ShopConfig => {
+    const c: ShopConfig = structuredClone(juiceBarPreset);
+    for (const t of c.totals) if (t.label === 'ΣΥΝΟΛΟ ΕΞΟΔΩΝ') t.showInSummary = false;
+    return c;
+  };
+  const header = (r: ReturnType<typeof buildMonthReport>) => daysCsv(r).slice(1).split('\r\n')[0]!.split(';');
+  const days = [day('2026-11-09', [closing(1, inputs(10, 0, [['Γάλα', 100]]))]), day('2026-11-10', [closing(1, inputs(10, 0, [['Γάλα', 200]]), 'cfg2')])];
+
+  it('is left out when a shown total is the same number every day', () => {
+    const r = buildMonthReport(list(days, { cfg1: juiceBarPreset, cfg2: juiceBarPreset }), '2026-11-01');
+    expect(header(r)).toContain('ΣΥΝΟΛΟ ΕΞΟΔΩΝ');
+    expect(header(r)).not.toContain('Έξοδα');
+  });
+
+  it('stays when the total was not shown for a part of the month, or not at all', () => {
+    for (const configs of [{ cfg1: noExpensesTotal(), cfg2: juiceBarPreset }, { cfg1: noExpensesTotal(), cfg2: noExpensesTotal() }]) {
+      const r = buildMonthReport(list(days, configs), '2026-11-01');
+      const column = header(r).indexOf('Έξοδα');
+      expect(column).toBeGreaterThan(0);
+      expect(daysCsv(r).split('\r\n')[3]!.split(';')[column]).toBe('3,00');
+    }
+  });
+});
+
 describe('CSV', () => {
   it('writes amounts with a decimal comma', () => {
     expect([csvCents(0), csvCents(5), csvCents(185520), csvCents(-1250)]).toEqual(['0,00', '0,05', '1855,20', '-12,50']);
@@ -148,6 +173,13 @@ describe('MonthSheet', () => {
     expect(listClosings).toHaveBeenLastCalledWith(SHOP, '2026-10-01', '2026-10-31');
     expect(screen.getByText('Οκτώβριος 2026')).toBeTruthy();
     await screen.findByText('Δεν υπάρχουν κλεισίματα αυτόν τον μήνα.');
+  });
+
+  it('says «Μετρήθηκε 1 ημέρα» and shows the expenses once', async () => {
+    show(vi.fn(async () => ok(list([day('2026-11-10', [closing(1, inputs(20, 1000, [['Γάλα', 850]]))])]))));
+    expect(await screen.findByText('Μετρήθηκε 1 ημέρα.')).toBeTruthy();
+    expect(screen.getByText('ΣΥΝΟΛΟ ΕΞΟΔΩΝ')).toBeTruthy();
+    expect(screen.queryByText('Έξοδα')).toBeNull();
   });
 
   it('downloads both files', async () => {

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { mapError } from '../../data/remote/errors';
+import { mapError, type OwnerError } from '../../data/remote/errors';
 import { clearPendingInvite } from '../../data/local/pendingInvite';
 import type { KeyValueStore } from '../../data/local/storage';
 import type { InviteInfo, OwnerApi } from '../../data/remote/ownerApi';
@@ -19,11 +19,16 @@ interface Props {
   onSwitchAccount: () => Promise<void>;
 }
 
-type Load = { status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; info: InviteInfo };
+type Load = { status: 'loading' } | { status: 'error'; message: string; retryable: boolean } | { status: 'ready'; info: InviteInfo };
+
+/** Worth asking again: the invite itself was not refused. */
+const isRetryable = (e: OwnerError): boolean => e.code === 'network' || e.code === 'unknown' || e.code === 'rate_limited';
+const failed = (e: OwnerError): Load => ({ status: 'error', message: ownerErrorMessage(e), retryable: isRetryable(e) });
 
 /** The invited person (signed in) sees what is offered and accepts it. */
 export function InviteScreen({ api, token, store, navigate, onSwitchAccount }: Props) {
   const [load, setLoad] = useState<Load>({ status: 'loading' });
+  const [attempt, setAttempt] = useState(0);
   const accept = useAction();
   /** The signed-in account is not the invited email: offer to sign in with another one. */
   const [wrongEmail, setWrongEmail] = useState(false);
@@ -32,21 +37,22 @@ export function InviteScreen({ api, token, store, navigate, onSwitchAccount }: P
   useEffect(() => {
     if (token === null) return;
     let live = true;
+    setLoad({ status: 'loading' });
     void api.inviteInfo(token).then(
       (r) => {
         if (!live) return;
         if (r.ok) return setLoad({ status: 'ready', info: r.data });
         if (r.error.code === 'invite_expired' || r.error.code === 'invite_invalid') clearPendingInvite(store);
-        setLoad({ status: 'error', message: ownerErrorMessage(r.error) });
+        setLoad(failed(r.error));
       },
       (e: unknown) => {
-        if (live) setLoad({ status: 'error', message: ownerErrorMessage(mapError(e)) });
+        if (live) setLoad(failed(mapError(e)));
       },
     );
     return () => {
       live = false;
     };
-  }, [api, token, store]);
+  }, [api, token, store, attempt]);
 
   const toShops = () => navigate({ name: 'shops' }, { replace: true });
   const leave = () => {
@@ -93,6 +99,11 @@ export function InviteScreen({ api, token, store, navigate, onSwitchAccount }: P
               <p className="form-error" role="alert">
                 {load.message}
               </p>
+              {load.retryable && (
+                <button type="button" className="btn btn-text" onClick={() => setAttempt((n) => n + 1)}>
+                  Ξανά
+                </button>
+              )}
               <button type="button" className="btn btn-text" onClick={toShops}>
                 Στα καταστήματα
               </button>

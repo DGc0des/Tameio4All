@@ -241,6 +241,17 @@ describe('device list', () => {
     expect(within(row).getByRole('button', { name: 'Μετονομασία' })).toBeTruthy();
     expect(api.renameDevice).not.toHaveBeenCalled();
   });
+
+  it('a rename error does not outlive its form', async () => {
+    render(<DevicesScreen api={fakeApi({ listDevices: vi.fn(() => ok([phone])) })} shopId={SHOP} shopName="Κάφε" />);
+    const row = await screen.findByRole('group', { name: 'Ταμείο 1' });
+    fireEvent.click(within(row).getByRole('button', { name: 'Μετονομασία' }));
+    fireEvent.change(within(row).getByLabelText('Νέο όνομα συσκευής'), { target: { value: 'x'.repeat(61) } });
+    fireEvent.click(within(row).getByRole('button', { name: 'Αποθήκευση ονόματος' }));
+    expect(within(row).getByRole('alert')).toBeTruthy();
+    fireEvent.click(within(row).getByRole('button', { name: 'Άκυρο' }));
+    expect(within(row).queryByRole('alert')).toBeNull();
+  });
 });
 
 describe('QrCode', () => {

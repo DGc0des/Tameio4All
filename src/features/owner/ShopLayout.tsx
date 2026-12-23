@@ -15,6 +15,7 @@ import { TodayScreen } from './TodayScreen';
 import { officeQueueAuthor } from './todayWriter';
 import { SettingsScreen } from './settings/SettingsScreen';
 import { useAction } from './useAction';
+import { useLeaveGuard, type LeaveGuard } from './useLeaveGuard';
 
 export interface ShopLayoutProps {
   api: OwnerApi;
@@ -54,6 +55,8 @@ export function ShopLayout({ api, shopId, tab, date, closingNo, navigate, store,
   const [attempt, setAttempt] = useState(0);
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
   const rename = useAction();
+  /** Unsaved correction edits: every way out of this layout goes through `guard.leave`. */
+  const guard = useLeaveGuard();
   /** The history week shown (its Monday and Sunday), kept here because the list unmounts while a day is open. Per shop. */
   const [historyRange, setHistoryRange] = useState<({ shopId: string } & HistoryRange) | null>(null);
   const keepHistoryRange = useCallback((from: string, to: string) => setHistoryRange({ shopId, from, to }), [shopId]);
@@ -91,7 +94,7 @@ export function ShopLayout({ api, shopId, tab, date, closingNo, navigate, store,
     }
   };
 
-  const back = () => navigate({ name: 'shops' });
+  const back = () => guard.leave(() => navigate({ name: 'shops' }));
   if (load.status !== 'ready') {
     return (
       <div className="app">
@@ -128,6 +131,7 @@ export function ShopLayout({ api, shopId, tab, date, closingNo, navigate, store,
             className="icon-btn"
             aria-label="Μετονομασία καταστήματος"
             onClick={() => {
+              rename.clear();
               setDraftName(load.name);
               setRenaming(true);
             }}
@@ -155,7 +159,7 @@ export function ShopLayout({ api, shopId, tab, date, closingNo, navigate, store,
       )}
       <nav className="tabs" aria-label="Ενότητες καταστήματος">
         {TABS.filter((t) => allowedTabs(load.role).includes(t.tab)).map((t) => (
-          <button key={t.tab} type="button" aria-current={t.tab === tab ? 'page' : undefined} onClick={() => navigate({ name: 'shop', shopId, tab: t.tab })}>
+          <button key={t.tab} type="button" aria-current={t.tab === tab ? 'page' : undefined} onClick={() => guard.leave(() => navigate({ name: 'shop', shopId, tab: t.tab }))}>
             {t.label}
           </button>
         ))}
@@ -176,17 +180,19 @@ export function ShopLayout({ api, shopId, tab, date, closingNo, navigate, store,
           me={me}
           historyRange={historyRange?.shopId === shopId ? historyRange : null}
           onHistoryRange={keepHistoryRange}
+          guard={guard}
         />
       </main>
       <footer className="notice-soft" style={{ padding: '0 12px 16px' }}>
-        <button type="button" className="link" onClick={onExit}>
+        <button type="button" className="link" onClick={() => guard.leave(onExit)}>
           ← Ταμείο
         </button>{' '}
         · {email ?? ''}{' '}
-        <button type="button" className="link" onClick={onSignOut}>
+        <button type="button" className="link" onClick={() => guard.leave(onSignOut)}>
           Αποσύνδεση
         </button>
       </footer>
+      {guard.sheet}
     </div>
   );
 }
@@ -206,16 +212,17 @@ interface TabBodyProps {
   me: { name: string; id: string };
   historyRange: HistoryRange | null;
   onHistoryRange: (from: string, to: string) => void;
+  guard: LeaveGuard;
 }
 
-function TabBody({ tab, date, closingNo, api, shopId, shopName, navigate, store, now, role, redirectBase, me, historyRange, onHistoryRange }: TabBodyProps) {
+function TabBody({ tab, date, closingNo, api, shopId, shopName, navigate, store, now, role, redirectBase, me, historyRange, onHistoryRange, guard }: TabBodyProps) {
   if (tab === 'today') return <TodayScreen key={shopId} api={api} shopId={shopId} store={store} now={now} me={me} />;
   if (tab === 'history') {
     return date ? (
       // Not keyed by the closing: switching closings of one day keeps the loaded day.
-      <DayScreen key={shopId + date} api={api} shopId={shopId} date={date} closingNo={closingNo} navigate={navigate} now={now} canCorrect={can(role, 'correct')} />
+      <DayScreen key={shopId + date} api={api} shopId={shopId} date={date} closingNo={closingNo} navigate={navigate} now={now} canCorrect={can(role, 'correct')} guard={guard} />
     ) : (
-      <HistoryScreen key={shopId} api={api} shopId={shopId} shopName={shopName} navigate={navigate} initialRange={historyRange} onRangeLoaded={onHistoryRange} />
+      <HistoryScreen key={shopId} api={api} shopId={shopId} shopName={shopName} navigate={navigate} initialRange={historyRange} onRangeLoaded={onHistoryRange} canOpenToday={allowedTabs(role).includes('today')} />
     );
   }
   if (tab === 'settings') {

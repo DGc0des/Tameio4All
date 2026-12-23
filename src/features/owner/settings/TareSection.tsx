@@ -2,11 +2,14 @@ import { useEffect, useState } from 'react';
 import type { TareItem } from '../../../core/config';
 import { Card } from '../../../ui/Card';
 import type { SettingsAction } from '../model/settingsDraft';
-import { SectionErrors, type SectionProps } from './GeneralSection';
+import { SectionErrors, useReportInvalid, type TextSectionProps } from './GeneralSection';
 
-function TareRow({ item, index, dispatch }: { item: TareItem; index: number; dispatch: (action: SettingsAction) => void }) {
+const isGrams = (text: string): boolean => /^\d+$/.test(text.trim());
+
+function TareRow({ item, index, dispatch, onInvalid }: { item: TareItem; index: number; dispatch: (action: SettingsAction) => void; onInvalid: TextSectionProps['onInvalid'] }) {
   const [gramsText, setGramsText] = useState(() => String(item.tareGrams));
-  const gramsValid = /^\d+$/.test(gramsText.trim());
+  const gramsValid = isGrams(gramsText);
+  useReportInvalid(onInvalid, `tare:${index}`, !gramsValid);
 
   // Rows are keyed by array index, so removing an earlier row shifts this instance onto a
   // different item — resync local text whenever the underlying weight no longer matches what's
@@ -37,8 +40,7 @@ function TareRow({ item, index, dispatch }: { item: TareItem; index: number; dis
         onChange={(e) => {
           const text = e.target.value;
           setGramsText(text);
-          const v = Number(text);
-          if (text.trim() !== '' && Number.isInteger(v)) dispatch({ type: 'updateTare', index, tareGrams: v });
+          if (isGrams(text)) dispatch({ type: 'updateTare', index, tareGrams: Number(text) });
         }}
       />
       <button type="button" className="icon-btn" aria-label={`Αφαίρεση προϊόντος ${index + 1}`} onClick={() => dispatch({ type: 'removeTare', index })}>
@@ -48,11 +50,11 @@ function TareRow({ item, index, dispatch }: { item: TareItem; index: number; dis
   );
 }
 
-export function TareSection({ config, dispatch, errors }: SectionProps) {
+export function TareSection({ config, dispatch, errors, onInvalid }: TextSectionProps) {
   return (
     <Card title="Αποβάρα">
       {config.tareItems.map((item, i) => (
-        <TareRow key={i} item={item} index={i} dispatch={dispatch} />
+        <TareRow key={i} item={item} index={i} dispatch={dispatch} onInvalid={onInvalid} />
       ))}
       <button type="button" className="btn btn-text" onClick={() => dispatch({ type: 'addTare', name: '', tareGrams: 0 })}>
         + Προϊόν

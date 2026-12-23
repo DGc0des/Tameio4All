@@ -30,6 +30,8 @@ export interface ClosingViewProps {
   editing: boolean;
   onEdit: () => void;
   onCancelEdit: () => void;
+  /** The editor has edits that are not saved. Must be a stable function. */
+  onDirty: (dirty: boolean) => void;
   /** The parent leaves edit mode and refetches the day. */
   onSaved: () => void;
   /** The parent refetches the day. */
@@ -49,7 +51,7 @@ const stampOf = (v: ClosingVersion): string =>
 const configOf = (day: DayDetail, id: string): unknown => (Object.hasOwn(day.configs, id) ? day.configs[id] : undefined);
 
 /** One closing of a history day: its versions, breakdown, change marks, Φάκελος and corrections. */
-export function ClosingView({ api, shopId, day, closing, editing, onEdit, onCancelEdit, onSaved, onReload, now, canCorrect, newId = randomId }: ClosingViewProps) {
+export function ClosingView({ api, shopId, day, closing, editing, onEdit, onCancelEdit, onDirty, onSaved, onReload, now, canCorrect, newId = randomId }: ClosingViewProps) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [envelopeOpen, setEnvelopeOpen] = useState(false);
   const { versions, open } = closing;
@@ -127,6 +129,7 @@ export function ClosingView({ api, shopId, day, closing, editing, onEdit, onCanc
           onSaved={onSaved}
           onReload={onReload}
           onCancel={onCancelEdit}
+          onDirty={onDirty}
           now={now}
           newId={newId}
         />

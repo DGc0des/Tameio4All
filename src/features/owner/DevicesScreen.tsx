@@ -58,7 +58,10 @@ function DeviceEditor({ api, device, onChanged }: { api: OwnerApi; device: Devic
           <button type="submit" className="btn btn-primary" aria-label="Αποθήκευση ονόματος" disabled={action.busy}>
             OK
           </button>
-          <button type="button" className="btn btn-text" onClick={() => setRenaming(false)}>
+          <button type="button" className="btn btn-text" onClick={() => {
+              action.clear();
+              setRenaming(false);
+            }}>
             Άκυρο
           </button>
         </form>
@@ -68,6 +71,7 @@ function DeviceEditor({ api, device, onChanged }: { api: OwnerApi; device: Devic
             type="button"
             className="choice"
             onClick={() => {
+              action.clear();
               setText(device.label);
               setRenaming(true);
             }}

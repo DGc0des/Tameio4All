@@ -95,6 +95,22 @@ function InviteLink({ shown }: { shown: Shown }) {
   );
 }
 
+/**
+ * A manager who leaves the role has seen the store link and may have set PINs: with both, any phone can enter the
+ * register. The owner decides when to change them (a new link signs out every phone, so never automatically).
+ */
+const knowsStoreAccess = (m: MemberRow): boolean => m.role === 'manager' && m.status === 'active';
+
+function StoreAccessWarning() {
+  return (
+    <p className="notice-soft" role="note">
+      Ξέρει ακόμα τον σύνδεσμο του καταστήματος και όσα PIN όρισε, και με αυτά μπορεί να μπει στο ταμείο από κινητό. Φτιάξε
+      «Νέος σύνδεσμος» στις «Συσκευές» και όρισε νέα PIN στο «Προσωπικό». Ο νέος σύνδεσμος αποσυνδέει όλα τα κινητά: κάν' το
+      εκτός βάρδιας.
+    </p>
+  );
+}
+
 /** Owner only: who else may use this shop, and the invite form. */
 export function MembersCard({ api, shopId, shopName, redirectBase }: Props) {
   const [load, setLoad] = useState<Load>({ status: 'loading' });
@@ -105,6 +121,8 @@ export function MembersCard({ api, shopId, shopName, redirectBase }: Props) {
   const [picked, setPicked] = useState<string[]>([shopId]);
   const [shown, setShown] = useState<Shown | null>(null);
   const [removing, setRemoving] = useState<MemberRow | null>(null);
+  /** An active manager about to become an accountant: asked first, because of what they still know. */
+  const [demoting, setDemoting] = useState<MemberRow | null>(null);
   const invite = useAction();
   const manage = useAction();
   const busy = useRef(false);
@@ -168,7 +186,15 @@ export function MembersCard({ api, shopId, shopName, redirectBase }: Props) {
 
   const changeRole = async (m: MemberRow, next: MemberRole) => {
     const r = await manage.run(() => api.setMemberRole(m.id, next));
-    if (r.ok) void reload();
+    if (r.ok) {
+      setDemoting(null);
+      void reload();
+    }
+  };
+
+  const closeDemote = () => {
+    setDemoting(null);
+    manage.clear();
   };
 
   const reissue = async (m: MemberRow) => {
@@ -191,9 +217,14 @@ export function MembersCard({ api, shopId, shopName, redirectBase }: Props) {
     <Card title="Συνεργάτες">
       {load.status === 'loading' && <p className="notice-soft">Φόρτωση…</p>}
       {load.status === 'error' && (
-        <p className="form-error" role="alert">
-          {load.message}
-        </p>
+        <>
+          <p className="form-error" role="alert">
+            {load.message}
+          </p>
+          <button type="button" className="btn btn-text" onClick={() => void reload()}>
+            Ξανά
+          </button>
+        </>
       )}
       {load.status === 'ready' && (
         <ul className="list">
@@ -204,7 +235,13 @@ export function MembersCard({ api, shopId, shopName, redirectBase }: Props) {
               <span> · {ROLE_LABEL[m.role]} · </span>
               <span>{STATUS_LABEL[m.status]}</span>
               <div className="choices">
-                <select className="text-field" aria-label="Αλλαγή ρόλου" value={m.role} onChange={(e) => void changeRole(m, e.target.value as MemberRole)}>
+                <select className="text-field" aria-label="Αλλαγή ρόλου" value={m.role} onChange={(e) => {
+                    const next = e.target.value as MemberRole;
+                    if (next !== 'manager' && knowsStoreAccess(m)) {
+                      manage.clear();
+                      setDemoting(m);
+                    } else void changeRole(m, next);
+                  }}>
                   {ROLES.map((r) => (
                     <option key={r} value={r}>
                       {ROLE_LABEL[r]}
@@ -216,7 +253,7 @@ export function MembersCard({ api, shopId, shopName, redirectBase }: Props) {
                     Νέος σύνδεσμος
                   </button>
                 )}
-                <button type="button" className="btn btn-text" onClick={() => setRemoving(m)}>
+                <button type="button" className="btn btn-text" onClick={() => { manage.clear(); setRemoving(m); }}>
                   Αφαίρεση
                 </button>
               </div>
@@ -224,7 +261,7 @@ export function MembersCard({ api, shopId, shopName, redirectBase }: Props) {
           ))}
         </ul>
       )}
-      {removing === null && <ErrorText state={manage.state} />}
+      {removing === null && demoting === null && <ErrorText state={manage.state} />}
       {shown !== null && <InviteLink shown={shown} />}
       <form
         className="form"
@@ -271,6 +308,7 @@ export function MembersCard({ api, shopId, shopName, redirectBase }: Props) {
           }}
         >
           <p>{`Αφαίρεση του/της ${removing.displayName}; Χάνει αμέσως την πρόσβαση σε αυτό το κατάστημα.`}</p>
+          {knowsStoreAccess(removing) && <StoreAccessWarning />}
           <ErrorText state={manage.state} />
           <div className="sheet-actions">
             <button
@@ -285,6 +323,21 @@ export function MembersCard({ api, shopId, shopName, redirectBase }: Props) {
             </button>
             <button type="button" className="btn btn-primary" disabled={manage.busy} onClick={() => void confirmRemove()}>
               Αφαίρεση
+            </button>
+          </div>
+        </Sheet>
+      )}
+      {demoting !== null && (
+        <Sheet title="Αλλαγή ρόλου" onClose={closeDemote}>
+          <p>{`Αλλαγή ρόλου του/της ${demoting.displayName} σε «${ROLE_LABEL.accountant}»; Θα βλέπει μόνο το «Ιστορικό».`}</p>
+          <StoreAccessWarning />
+          <ErrorText state={manage.state} />
+          <div className="sheet-actions">
+            <button type="button" className="btn btn-text" onClick={closeDemote}>
+              Άκυρο
+            </button>
+            <button type="button" className="btn btn-primary" disabled={manage.busy} onClick={() => void changeRole(demoting, 'accountant')}>
+              Αλλαγή
             </button>
           </div>
         </Sheet>

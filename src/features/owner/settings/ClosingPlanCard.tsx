@@ -139,7 +139,7 @@ export function ClosingPlanCard({ api, shopId }: Props) {
       <button type="button" className="btn btn-primary" disabled={unchanged || save.busy} onClick={() => void onSave()}>
         Αποθήκευση
       </button>
-      {justSaved && <p className="row-hint">Αποθηκεύτηκε. Μια ημέρα που έχει ήδη ξεκινήσει μένει όπως ξεκίνησε.</p>}
+      {justSaved && unchanged && <p className="row-hint">Αποθηκεύτηκε. Μια ημέρα που έχει ήδη ξεκινήσει μένει όπως ξεκίνησε.</p>}
       <ErrorText state={save.state} />
     </Card>
   );

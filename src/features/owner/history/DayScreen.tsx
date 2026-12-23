@@ -7,6 +7,7 @@ import type { OwnerApi } from '../../../data/remote/ownerApi';
 import { Card } from '../../../ui/Card';
 import { ownerErrorMessage } from '../model/messages';
 import type { OwnerNavigate } from '../OwnerUi';
+import { NO_GUARD, type LeaveGuard } from '../useLeaveGuard';
 import { ClosingView } from './ClosingView';
 import { missingClosings, summarizeDetail } from './model';
 import type { DayClosing, DayDetail } from './types';
@@ -26,6 +27,8 @@ export interface DayScreenProps {
   now: () => Date;
   /** Shows «Διόρθωση»/«Επαναφορά» (owner and manager). */
   canCorrect: boolean;
+  /** Asks before an unsaved correction is dropped (ShopLayout's). */
+  guard?: LeaveGuard;
   newId?: () => string;
 }
 
@@ -33,7 +36,7 @@ export interface DayScreenProps {
 const pickClosing = (day: DayDetail, closingNo: number | undefined): DayClosing | null =>
   day.closings.find((c) => c.closingNo === closingNo) ?? day.closings[day.closings.length - 1] ?? null;
 
-export function DayScreen({ api, shopId, date, closingNo, navigate, now, canCorrect, newId = randomId }: DayScreenProps) {
+export function DayScreen({ api, shopId, date, closingNo, navigate, now, canCorrect, guard = NO_GUARD, newId = randomId }: DayScreenProps) {
   const [load, setLoad] = useState<Load>({ status: 'loading' });
   const [reload, setReload] = useState(0);
   /**
@@ -66,7 +69,7 @@ export function DayScreen({ api, shopId, date, closingNo, navigate, now, canCorr
     setEditing(null);
     setReload((n) => n + 1);
   }, []);
-  const back = () => navigate({ name: 'shop', shopId, tab: 'history' });
+  const back = () => guard.leave(() => navigate({ name: 'shop', shopId, tab: 'history' }));
 
   const day = load.status === 'ready' ? load.day : null;
   const shown = day === null ? null : pickClosing(day, closingNo);
@@ -110,10 +113,12 @@ export function DayScreen({ api, shopId, date, closingNo, navigate, now, canCorr
                     <b>{formatEuro(t.cents)}</b>
                   </div>
                 ))}
-                <div className="tot">
-                  <span>Έξοδα</span>
-                  <span>{formatEuro(result.result.expensesCents)}</span>
-                </div>
+                {result.result.expensesTotalId === null && (
+                  <div className="tot">
+                    <span>Έξοδα</span>
+                    <span>{formatEuro(result.result.expensesCents)}</span>
+                  </div>
+                )}
               </>
             )}
             <p className="notice-soft">{closingsDoneLabel(result.done, result.planned)}</p>
@@ -128,7 +133,10 @@ export function DayScreen({ api, shopId, date, closingNo, navigate, now, canCorr
                 type="button"
                 className={c === shown ? 'pill pill-primary' : 'pill'}
                 aria-current={c === shown ? 'true' : undefined}
-                onClick={() => navigate({ name: 'shop', shopId, tab: 'history', date, closingNo: c.closingNo })}
+                onClick={() => {
+                  // The shown closing's own pill leads nowhere: its open editor stays as it is.
+                  if (c !== shown) guard.leave(() => navigate({ name: 'shop', shopId, tab: 'history', date, closingNo: c.closingNo }));
+                }}
               >
                 {`${c.closingNo}ο`}
                 {c.versions.length === 0 && (
@@ -151,7 +159,8 @@ export function DayScreen({ api, shopId, date, closingNo, navigate, now, canCorr
           closing={shown}
           editing={editing === shown.closingNo}
           onEdit={() => setEditing(shown.closingNo)}
-          onCancelEdit={() => setEditing(null)}
+          onCancelEdit={() => guard.leave(() => setEditing(null))}
+          onDirty={guard.setDirty}
           onSaved={saved}
           onReload={retry}
           now={now}

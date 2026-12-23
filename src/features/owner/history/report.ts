@@ -36,6 +36,8 @@ export interface MonthReport {
   totals: ReportColumn[];
   channels: ReportColumn[];
   expensesCents: Cents;
+  /** The column of `totals` that was the expenses total on every counted day; null: the expenses need their own. */
+  expensesTotalId: string | null;
   expenses: ReportExpense[];
   /** Days with a result, and days whose numbers are missing or partial. */
   counted: number;
@@ -50,6 +52,7 @@ function countedClosings(day: HistoryDay, configs: Record<string, unknown>): { c
     const data = breakdown(Object.hasOwn(configs, id) ? configs[id] : undefined, c.current.inputs, {});
     return data === null ? [] : [{ closingNo: c.closingNo, data }];
   });
+  all.sort((a, b) => a.closingNo - b.closingNo);
   return day.cashMode === 'running' ? all.slice(-1) : all;
 }
 
@@ -57,7 +60,7 @@ export function buildMonthReport(list: HistoryList, anyDay: string): MonthReport
   const month = monthStartIso(anyDay);
   const end = monthEndIso(anyDay);
   const report: MonthReport = {
-    month, days: [], totals: [], channels: [], expensesCents: 0, expenses: [], counted: 0,
+    month, days: [], totals: [], channels: [], expensesCents: 0, expensesTotalId: null, expenses: [], counted: 0,
     problems: { missing: 0, unsubmitted: 0, unreadable: 0 },
   };
   const totals = new Map<string, ReportColumn>();
@@ -94,6 +97,9 @@ export function buildMonthReport(list: HistoryList, anyDay: string): MonthReport
       report.problems.missing += 1;
     } else if (info.done < info.planned) row.status = 'in_progress';
 
+    // One day where the total was missing or meant something else, and the month needs the separate figure.
+    if (report.counted === 0) report.expensesTotalId = info.result.expensesTotalId;
+    else if (report.expensesTotalId !== info.result.expensesTotalId) report.expensesTotalId = null;
     report.counted += 1;
     row.expensesCents = info.result.expensesCents;
     report.expensesCents += info.result.expensesCents;
@@ -141,14 +147,15 @@ const toCsv = (rows: string[][]): string => `\uFEFF${rows.map((r) => `${r.join('
 const cell = (c: Cents | null | undefined): string => (c === null || c === undefined ? '' : csvCents(c));
 
 export function daysCsv(r: MonthReport): string {
+  const own = r.expensesTotalId === null; // otherwise the expenses are already a column of the totals
   return toCsv([
-    ['Ημερομηνία', 'Ημέρα', ...r.totals.map((t) => csvText(t.label)), 'Έξοδα', ...r.channels.map((c) => csvText(c.label)), 'Κλεισίματα', 'Κατάσταση'],
+    ['Ημερομηνία', 'Ημέρα', ...r.totals.map((t) => csvText(t.label)), ...(own ? ['Έξοδα'] : []), ...r.channels.map((c) => csvText(c.label)), 'Κλεισίματα', 'Κατάσταση'],
     ...r.days.map((d) => [
       formatDateEl(d.date), formatWeekdayEl(d.date),
-      ...r.totals.map((t) => cell(d.totals.get(t.id))), cell(d.expensesCents), ...r.channels.map((c) => cell(d.channels.get(c.id))),
+      ...r.totals.map((t) => cell(d.totals.get(t.id))), ...(own ? [cell(d.expensesCents)] : []), ...r.channels.map((c) => cell(d.channels.get(c.id))),
       `${d.done} από ${d.planned}`, STATUS_EL[d.status],
     ]),
-    ['Σύνολο', '', ...r.totals.map((t) => cell(t.cents)), cell(r.expensesCents), ...r.channels.map((c) => cell(c.cents)), '', ''],
+    ['Σύνολο', '', ...r.totals.map((t) => cell(t.cents)), ...(own ? [cell(r.expensesCents)] : []), ...r.channels.map((c) => cell(c.cents)), '', ''],
   ]);
 }
 

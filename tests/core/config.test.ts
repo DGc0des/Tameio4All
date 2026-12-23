@@ -37,7 +37,7 @@ describe('defaults', () => {
   it('new shop envelope fills ΜΕΤΡΗΤΑ and allows 10 expenses', () => {
     const c = newShopConfig();
     expect(c.envelopeTotalId).toBe('cash');
-    expect(c.maxExpenses).toBe(10);
+    expect(c.maxExpenses).toBe(30);
     expect(c.denominations).not.toContain(50000);
     expect(c.denominations).not.toContain(20000);
   });

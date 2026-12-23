@@ -37,7 +37,13 @@ interface Server {
 
 type Load = { status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; server: Server };
 
-const same = (a: ShopConfig | null, b: ShopConfig): boolean => a !== null && JSON.stringify(a) === JSON.stringify(b);
+/**
+ * What publishing sends: the expense limit has no control any more, so it is always raised to the most the server allows
+ * (a shop must not stay stuck at an old 10). Everything else is the draft.
+ */
+const toPublish = (c: ShopConfig): ShopConfig => ({ ...c, maxExpenses: newShopConfig().maxExpenses });
+/** Compared as published, so an old limit alone is not an unpublished change. */
+const same = (a: ShopConfig | null, b: ShopConfig): boolean => a !== null && JSON.stringify(toPublish(a)) === JSON.stringify(toPublish(b));
 
 export function SettingsScreen({ api, shopId, shopName, navigate, store, now, redirectBase = window.location.origin + window.location.pathname }: Props) {
   const [load, setLoad] = useState<Load>({ status: 'loading' });
@@ -49,6 +55,17 @@ export function SettingsScreen({ api, shopId, shopName, navigate, store, now, re
   const [published, setPublished] = useState<number | null>(null);
   const [formKey, setFormKey] = useState(0);
   const publish = useAction();
+  /** Boxes holding text that is not a value (it never reaches the draft): publishing waits for them. */
+  const [invalidText, setInvalidText] = useState<ReadonlySet<string>>(new Set());
+  const reportInvalid = useCallback((key: string, invalid: boolean) => {
+    setInvalidText((s) => {
+      if (s.has(key) === invalid) return s;
+      const next = new Set(s);
+      if (invalid) next.add(key);
+      else next.delete(key);
+      return next;
+    });
+  }, []);
 
   const startFrom = useCallback((server: Server) => {
     setDraft({ config: server.config ?? newShopConfig(), baseVersion: server.version });
@@ -88,11 +105,14 @@ export function SettingsScreen({ api, shopId, shopName, navigate, store, now, re
   }, [fetchLatest, store, shopId, startFrom, attempt]);
 
   const server = load.status === 'ready' ? load.server : null;
-  const errors = useMemo(() => (draft ? validateConfig(draft.config) : []), [draft]);
+  const errors = useMemo(() => (draft ? validateConfig(toPublish(draft.config)) : []), [draft]);
   const dirty = draft !== null && server !== null && !same(server.config, draft.config);
 
+  const hasErrors = errors.length > 0 || invalidText.size > 0;
+
   const dispatch = (action: SettingsAction) => {
-    if (!draft) return;
+    // While publishing, an edit would be overwritten by the published config when the answer lands.
+    if (!draft || publish.busy) return;
     const r = applySettings(draft.config, action);
     setBlocked(r.blockedBy);
     setPublished(null);
@@ -105,7 +125,7 @@ export function SettingsScreen({ api, shopId, shopName, navigate, store, now, re
 
   const doPublish = async (baseVersion: number) => {
     if (!draft) return;
-    const config = draft.config;
+    const config = toPublish(draft.config);
     const r = await publish.run(() => api.publishConfig(shopId, baseVersion, config));
     if (r.ok) {
       setLoad({ status: 'ready', server: { version: r.data, config } });
@@ -214,15 +234,18 @@ export function SettingsScreen({ api, shopId, shopName, navigate, store, now, re
               Δεν γίνεται διαγραφή: χρησιμοποιείται στο {blocked.join(', ')}.
             </p>
           )}
-          <GeneralSection {...sectionProps('general')} />
-          <ChannelsSection {...sectionProps('channels')} />
-          <TotalsSection {...sectionProps('totals')} />
-          <PreviewCard config={draft.config} />
-          <TareSection {...sectionProps('tare')} />
+          <fieldset disabled={publish.busy} style={{ display: 'contents' }}>
+            <GeneralSection {...sectionProps('general')} onInvalid={reportInvalid} />
+            <ChannelsSection {...sectionProps('channels')} />
+            <TotalsSection {...sectionProps('totals')} />
+            <PreviewCard config={toPublish(draft.config)} />
+            {/* The register no longer uses it: only shops that already have products can still edit them. */}
+            {(draft.config.tareItems.length > 0 || (server.config?.tareItems.length ?? 0) > 0) && <TareSection {...sectionProps('tare')} onInvalid={reportInvalid} />}
+          </fieldset>
 
           <div className="publish-bar">
-            <p>{published !== null ? `Δημοσιεύτηκε η έκδοση ${published}.` : errors.length > 0 ? 'Διόρθωσε τα λάθη για να δημοσιεύσεις.' : dirty ? 'Οι αλλαγές ισχύουν στα ταμεία μετά τη δημοσίευση.' : 'Καμία αλλαγή.'}</p>
-            <button type="button" className="btn btn-primary" disabled={!dirty || errors.length > 0 || publish.busy} onClick={() => void doPublish(draft.baseVersion)}>
+            <p>{published !== null ? `Δημοσιεύτηκε η έκδοση ${published}.` : hasErrors ? 'Διόρθωσε τα λάθη για να δημοσιεύσεις.' : dirty ? 'Οι αλλαγές ισχύουν στα ταμεία μετά τη δημοσίευση.' : 'Καμία αλλαγή.'}</p>
+            <button type="button" className="btn btn-primary" disabled={!dirty || hasErrors || publish.busy} onClick={() => void doPublish(draft.baseVersion)}>
               Δημοσίευση
             </button>
           </div>

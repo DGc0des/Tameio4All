@@ -20,7 +20,7 @@ describe('mapError', () => {
   });
 
   it('maps the stage 5 closing plan errors', () => {
-    for (const code of ['bad_closing_plan', 'wrong_closing'] as const) {
+    for (const code of ['bad_closing_plan', 'wrong_closing', 'bad_day_change_time'] as const) {
       expect(mapError({ message: code, code: '22023' })).toEqual({ code });
     }
   });
@@ -54,6 +54,7 @@ describe('mapError', () => {
     expect(mapError({ name: 'AuthApiError', code: 'email_not_confirmed', message: '' })).toEqual({ code: 'email_not_confirmed' });
     expect(mapError({ name: 'AuthApiError', code: 'user_already_exists', message: '' })).toEqual({ code: 'email_taken' });
     expect(mapError({ name: 'AuthWeakPasswordError', code: 'weak_password', message: '' })).toEqual({ code: 'weak_password' });
+    expect(mapError({ name: 'AuthApiError', code: 'same_password', message: 'New password should be different from the old password.' })).toEqual({ code: 'same_password' });
     expect(mapError({ name: 'AuthApiError', code: 'over_email_send_rate_limit', message: '' })).toEqual({ code: 'rate_limited' });
     expect(mapError({ code: 'PGRST303', message: 'JWT expired' })).toEqual({ code: 'session_expired' });
   });

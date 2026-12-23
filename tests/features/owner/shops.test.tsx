@@ -19,7 +19,7 @@ describe('ShopsScreen roles', () => {
   it('shows the role badge only on a shop that is not yours, and opens it on its landing tab', async () => {
     const navigate = vi.fn();
     render(<ShopsScreen api={fakeApi({ listShops: vi.fn(() => ok(rows)) })} store={memoryStore()} navigate={navigate} autoOpen={false} onLoaded={vi.fn()} onSignOut={vi.fn()} onExit={vi.fn()} />);
-    const first = await screen.findByRole('button', { name: /^Α/ });
+    const first = await screen.findByRole('button', { name: 'Α' });
     const second = screen.getByRole('button', { name: /^Β/ });
     expect(first.textContent).not.toContain('Υπεύθυνος');
     expect(second.textContent).toContain('Υπεύθυνος καταστήματος');
@@ -31,7 +31,7 @@ describe('ShopsScreen roles', () => {
     const store = memoryStore();
     for (const id of [A, B]) saveSnapshot(store, id, { id: 'oc', businessDate: '2026-09-29', configId: 'c1', config: {}, revision: 0, closingNo: 1, closingsPlanned: 1, cashMode: 'separate' as const, lastSubmit: null, fields: {} });
     render(<ShopsScreen api={fakeApi({ listShops: vi.fn(() => ok(rows)) })} store={store} navigate={vi.fn()} autoOpen={false} onLoaded={vi.fn()} onSignOut={vi.fn()} onExit={vi.fn()} />);
-    await screen.findByRole('button', { name: /^Α/ });
+    await screen.findByRole('button', { name: 'Α' });
     fireEvent.click(screen.getByRole('button', { name: 'Διαγραφή λογαριασμού' }));
     const sheet = screen.getByRole('dialog');
     await waitFor(() => expect(sheet).toBeTruthy());

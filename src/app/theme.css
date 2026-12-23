@@ -259,12 +259,42 @@ fieldset.card { min-width: 0; }
 /* The printed card: a child of <body> (portal), outside every glass container; opaque like .share-card. */
 .print-only { display: none; }
 @media print {
-  html, body { background: #fff !important; }
+  /* Paper is light: the light tokens again, as specific as the dark blocks above and later than them. */
+  :root, :root[data-theme='dark'], :root:not([data-theme='light']) {
+    --bg: #FFFFFF; --ink: #0B1020; --muted: #3D465F; --faint: #5D6785; --line: rgba(11, 16, 32, 0.25);
+    --glass: #FFFFFF; --glass-line: rgba(11, 16, 32, 0.25); --glass-hi: transparent;
+    --glass-strong: #FFFFFF; --solid: #FFFFFF; --shadow: transparent;
+    --field: #FFFFFF; --field-line: rgba(11, 16, 32, 0.25); --seg-on: #FFFFFF;
+    --accent-text: #1F51FF; --accent-soft: #FFFFFF; --accent-glow: transparent;
+    --hl: #A1430F; --hl-soft: #FFFFFF; --hl-ink: #A1430F; --danger: #B3261E; --danger-soft: #FFFFFF; --warn: #8A5700;
+    color-scheme: light;
+  }
   body::before { display: none; }
-  body > :not(.print-only) { display: none !important; }
+
+  /* The store card is on paper alone; every other page prints itself. */
+  body:has(> .print-only) > :not(.print-only) { display: none !important; }
   .print-only { display: block; background: #fff; color: #000; text-align: center; padding: 24px; }
   .print-only h1 { margin: 0 0 16px; font-size: 28px; }
   .print-only .qr { width: 70mm; margin: 0 auto; }
   .print-only .print-code { margin: 16px 0 8px; font-size: 26px; font-weight: 700; letter-spacing: 0.08em; }
   .print-only p { font-size: 16px; }
+
+  /* An open sheet (e.g. «Μήνας») is what the person is looking at: it prints alone, in the flow of the page. */
+  body:has(> .sheet-backdrop) > :not(.sheet-backdrop):not(.print-only) { display: none !important; }
+  .sheet-backdrop { position: static; display: block; background: none; }
+  .sheet { max-width: none; max-height: none; overflow: visible; border: 0; padding: 0; animation: none; }
+
+  /* Buttons mean nothing on paper. Of the closing pills only the shown one stays: it says which closing this is. */
+  .tabs, .top .icon-btn, .app > footer, .bar-wrap, .publish-bar, .toast, .update-notice, .menu, .sheet-grab, .sheet-close,
+  .btn, .link, .week-nav .pill, .week-buttons .pill:not([aria-current='true']) { display: none !important; }
+  .pill-primary { background: none; color: var(--ink); border: 1px solid var(--line); }
+  .app, .app:has(.history-week) { display: block; max-width: none; min-height: 0; }
+  .card, .week-card {
+    border: 1px solid var(--glass-line); box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none;
+    break-inside: avoid;
+  }
+  .week-card.is-faded, .week-grid.is-loading { opacity: 1; }
+  .week-card.is-unsubmitted { border: 2px solid var(--hl); }
+  .tot, .row, .list-row, .history-row { break-inside: avoid; }
+  .app:has(.history-week) .week-grid { grid-template-columns: repeat(2, 1fr); }
 }
